@@ -214,7 +214,10 @@ export function WorkshopSpecialtiesSection({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex justify-end">
-        <TourLauncher tourId="specialty" label="Ver tutorial: Cargar especialidad" />
+        <TourLauncher
+          tourId="specialty"
+          label="Ver tutorial: Cargar especialidad"
+        />
       </div>
       {isLoadingList && (
         <p
@@ -247,7 +250,7 @@ export function WorkshopSpecialtiesSection({
         <EmptyState
           icon={Wrench}
           title="Todavía no cargaste especialidades"
-          description="Sin especialidades, el check-in muestra todos los tipos de atención. Cargá las que trabaja tu taller para que el catálogo quede filtrado."
+          description="Sin especialidades, el check-in muestra todos los tipos de atención.  Cargá las áreas en las que trabaja tu taller para personalizar el catálogo."
           action={
             canManage ? (
               <Button
