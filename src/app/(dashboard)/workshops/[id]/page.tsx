@@ -27,11 +27,10 @@
  * Espejo de `/dealerships/[id]`, que ya establece el patrón del repo.
  */
 
-import { useState } from "react";
-import { useParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ChevronDown,
   ClipboardCheck,
   FileText,
   Link2,
@@ -52,16 +51,78 @@ import { WorkshopProfileForm } from "@/components/workshop/workshop-profile-form
 import { WorkshopSpecialtiesSection } from "@/components/workshop/workshop-specialties-section";
 import { workshopApi, careEpisodeApi } from "@/lib/api";
 import { resolveWorkshopDetailError } from "@/lib/workshop-errors";
+import {
+  isWorkshopBranchBlocked,
+  useWorkshopBranchReadiness,
+} from "@/hooks/use-workshop-branch-readiness";
 import { cn } from "cn";
 import { typeScale } from "@/components/ui/type-scale";
 
 export default function WorkshopDetailPage() {
+  // `useSearchParams` requiere un Suspense boundary (patrón del repo — ver
+  // /dealerships/[id]); el hook solo decide el tab inicial del deep-link.
+  return (
+    <Suspense fallback={<div className="py-10 text-center text-sm text-muted-foreground">Cargando taller…</div>}>
+      <WorkshopDetailContent />
+    </Suspense>
+  );
+}
+
+function WorkshopDetailContent() {
   const params = useParams<{ id: string }>();
   const workshopId = params.id;
+  const searchParams = useSearchParams();
   // Default operativo: el miembro cae en el tablero del taller, no en el
-  // formulario de configuración.
-  const [tab, setTab] = useState("resumen");
+  // formulario de configuración. El deep-link `?tab=sucursales` abre la
+  // pestaña de sucursales (CTA de los banners de gate).
+  const initialTab =
+    searchParams.get("tab") === "sucursales" ? "sucursales" : "resumen";
+  const [tab, setTab] = useState(initialTab);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const { status: branchStatus } = useWorkshopBranchReadiness();
+  const isBranchBlocked = isWorkshopBranchBlocked(branchStatus);
+  const canManageBranches = branchStatus === "blocked-can-manage";
+  const isBranchLoading = branchStatus === "loading";
+  const branchTabHref = `/workshops/${workshopId}?tab=sucursales`;
+  const CtaIcon = isBranchBlocked ? Store : Wrench;
+  const ctaLabel = isBranchBlocked
+    ? canManageBranches
+      ? "Agregar sucursal"
+      : "Ver sucursales"
+    : "Registrar servicio";
+  const ctaHref = isBranchBlocked ? branchTabHref : "/atenciones/nueva";
+  const ctaVariant = isBranchBlocked && !canManageBranches ? "outline" : "default";
+
+  const primaryCta = (
+    <>
+      <CtaIcon className="mr-1.5" aria-hidden="true" />
+      {ctaLabel}
+    </>
+  );
+
+  const renderPrimaryCta = () =>
+    isBranchLoading ? (
+      // Mismo slot, sin Link: un CTA en carga no debe navegar ni mostrar
+      // el banner de gate (todavía no sabemos si hay sucursales).
+      <Button
+        type="button"
+        className="min-h-11 px-5"
+        variant={ctaVariant}
+        aria-disabled="true"
+      >
+        {primaryCta}
+      </Button>
+    ) : (
+      <Link
+        href={ctaHref}
+        data-tour={isBranchBlocked ? undefined : "workshop-cta-registrar"}
+      >
+        <Button className="min-h-11 px-5" variant={ctaVariant}>
+          {primaryCta}
+        </Button>
+      </Link>
+    );
 
   const workshopQuery = useQuery({
     queryKey: ["workshop", workshopId],
@@ -69,8 +130,8 @@ export default function WorkshopDetailPage() {
   });
 
   const workshop = workshopQuery.data;
-  const branchesCount =
-    workshop?.branches?.length ?? workshop?.branchCount ?? 0;
+  // Solo activas: `branchCount` incluye inactivas y no debe mostrarse acá.
+  const branchesCount = workshop?.branches?.length ?? 0;
   const status = (workshopQuery.error as { status?: number } | null)?.status;
   const isNotFound = status === 404;
 
@@ -188,19 +249,7 @@ export default function WorkshopDetailPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Desktop: los 4 CTAs en línea */}
                   <div className="hidden lg:flex lg:items-center gap-2">
-                    <Link
-                      href="/atenciones/nueva"
-                      data-tour="workshop-cta-registrar"
-                    >
-                      <Button className="min-h-11 px-5">
-                        <Wrench className="mr-1.5" aria-hidden="true" />
-                        Registrar servicio
-                        <ChevronDown
-                          className="ml-1.5 size-3.5"
-                          aria-hidden="true"
-                        />
-                      </Button>
-                    </Link>
+                    {renderPrimaryCta()}
                     <Link href="/atenciones">
                       <Button variant="outline" className="min-h-11">
                         <FileText className="mr-1.5" aria-hidden="true" />
@@ -232,19 +281,7 @@ export default function WorkshopDetailPage() {
 
                   {/* Mobile: un solo botón principal + menú secundario desplegable */}
                   <div className="relative flex items-center gap-2 lg:hidden">
-                    <Link
-                      href="/atenciones/nueva"
-                      data-tour="workshop-cta-registrar"
-                    >
-                      <Button className="min-h-11 px-5">
-                        <Wrench className="mr-1.5" aria-hidden="true" />
-                        Registrar servicio
-                        <ChevronDown
-                          className="ml-1.5 size-3.5"
-                          aria-hidden="true"
-                        />
-                      </Button>
-                    </Link>
+                    {renderPrimaryCta()}
                     <Button
                       type="button"
                       variant="outline"
@@ -309,8 +346,32 @@ export default function WorkshopDetailPage() {
               <TabsTrigger value="datos" data-tour="workshop-tab-datos" className={tabTriggerClass}>
                 Datos
               </TabsTrigger>
-              <TabsTrigger value="sucursales" data-tour="workshop-tab-sucursales" className={tabTriggerClass}>
+              <TabsTrigger
+                value="sucursales"
+                data-tour="workshop-tab-sucursales"
+                className={cn(tabTriggerClass, "group relative gap-1.5")}
+                aria-describedby={
+                  isBranchBlocked ? "workshop-sucursales-pendientes" : undefined
+                }
+              >
                 Sucursales
+                {isBranchBlocked && (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-warning"
+                  />
+                )}
+                {/* Mismo patrón accesible que Especialidades: el texto visible
+                    es decorativo; la descripción sr-only live en el nodo
+                    referenciado por aria-describedby (fuera del tablist). */}
+                {isBranchBlocked && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 w-max max-w-56 -translate-x-1/2 rounded-md border border-border bg-popover px-2 py-1 text-xs font-normal text-popover-foreground opacity-0 shadow-md transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                  >
+                    Todavía no tenés sucursales activas
+                  </span>
+                )}
               </TabsTrigger>
               <TabsTrigger
                 value="especialidades"
@@ -340,6 +401,15 @@ export default function WorkshopDetailPage() {
             </TabsList>
             {/* Descripción para lectores de pantalla: fuera del tablist para no
                 romper la estructura ARIA (el tablist sigue teniendo solo tabs). */}
+            {isBranchBlocked && (
+              <span
+                id="workshop-sucursales-pendientes"
+                role="tooltip"
+                className="sr-only"
+              >
+                Todavía no tenés sucursales activas
+              </span>
+            )}
             {showSpecialtiesPending && (
               <span
                 id="workshop-especialidades-pendientes"

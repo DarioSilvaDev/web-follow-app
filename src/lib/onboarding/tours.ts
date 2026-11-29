@@ -38,7 +38,7 @@ export function ownerTourSteps(): OnboardingTourStep[] {
       id: "especialidades-tab",
       target: '[data-tour="workshop-tab-especialidades"]',
       title: "Cargá las especialidades del taller",
-      body: "Así tus clientes saben qué servicios ofrecés al hacer el check-in. Sin especialidades, el sistema avisa que faltan (no bloquea la operación).",
+      body: "Así tus clientes saben qué servicios ofrecés al hacer el check-in.",
       before: () => {
         // El tab Especialidades está en la misma página; el tour se abre ya
         // posicionado en Resumen. El paso resalta la tab para invitar a abrirla.

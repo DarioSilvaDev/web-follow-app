@@ -20,12 +20,19 @@ import {
   Loader2,
   Search,
   Smartphone,
+  Store,
 } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogDescription,
+  DialogPopup,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   FormSection,
   FormSectionAccordion,
@@ -36,8 +43,17 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AttachmentsUploader } from "@/components/care-episode/attachments-uploader";
+import {
+  BRANCH_REQUIRED_BANNER_ID,
+  BranchRequiredCallout,
+} from "@/components/workshop/branch-required-callout";
+import { WorkshopBranchForm } from "@/components/workshop/workshop-branch-form";
 import { useActiveContext } from "@/hooks/use-active-context";
 import { useAuth } from "@/hooks/use-auth";
+import {
+  isWorkshopBranchBlocked,
+  useWorkshopBranchReadiness,
+} from "@/hooks/use-workshop-branch-readiness";
 import { careEpisodeApi, vehicleApi, workshopApi } from "@/lib/api";
 import {
   CHECK_IN_MESSAGES,
@@ -968,6 +984,10 @@ export default function NewCareEpisodePage() {
   const [confirmedVehicle, setConfirmedVehicle] = useState(false);
   const lastPlateRef = useRef("");
   const plateInputRef = useRef<HTMLInputElement>(null);
+  // CTA del banner: el diálogo devuelve el foco acá al cerrarse.
+  const branchCtaRef = useRef<HTMLButtonElement>(null);
+  const branchSelectRef = useRef<HTMLSelectElement>(null);
+  const [branchDialogOpen, setBranchDialogOpen] = useState(false);
 
   // ── Formulario de check-in ────────────────────────────────────────────────
   const form = useForm<CheckInFormValues>({
@@ -1046,6 +1066,9 @@ export default function NewCareEpisodePage() {
     [workshopQuery.data?.branches],
   );
   const branchesLoading = workshopId !== null && workshopQuery.isLoading;
+  const { status: branchStatus, canManageBranches } =
+    useWorkshopBranchReadiness();
+  const isBranchBlocked = isWorkshopBranchBlocked(branchStatus);
 
   // ── Tipos de atención (GET /care-episodes/service-types) ──────────────────
   const serviceTypesQuery = useQuery({
@@ -1375,6 +1398,74 @@ export default function NewCareEpisodePage() {
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
       <Heading />
 
+      {/* Gate de sucursales: banner ARRIBA de todo (fuera del acordeón) para
+          que se vea aunque "Datos de ingreso" esté cerrado. En error NO se
+          afirma que no hay sucursales; el submit queda habilitado. */}
+      {(isBranchBlocked || branchStatus === "error") && (
+        <BranchRequiredCallout
+          variant={
+            branchStatus === "error"
+              ? "error"
+              : canManageBranches
+                ? "can-manage"
+                : "read-only"
+          }
+          workshopId={workshopId}
+          onRetry={() => void workshopQuery.refetch()}
+          action={
+            canManageBranches ? (
+              <Button
+                ref={branchCtaRef}
+                type="button"
+                className="min-h-11 px-5"
+                aria-haspopup="dialog"
+                onClick={() => setBranchDialogOpen(true)}
+              >
+                <Store className="mr-1.5" aria-hidden="true" />
+                Agregar sucursal
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+
+      {/* Alta inline: no navegamos, así la patente ya buscada y el form de
+          check-in se conservan. El form comparte la key ["workshop", id] con
+          el hook → al crear, la lista de sucursales se refresca sola. */}
+      <Dialog open={branchDialogOpen} onOpenChange={setBranchDialogOpen}>
+        {branchDialogOpen && (
+          <DialogPopup
+            finalFocus={branchCtaRef}
+            className="max-h-[90vh] overflow-y-auto"
+          >
+            <DialogTitle>Agregar sucursal</DialogTitle>
+            <DialogDescription>
+              {canManageBranches
+                ? "Cargá una sucursal y seguí con el check-in sin perder la patente buscada."
+                : "Pedile a un administrador del taller que agregue una."}
+            </DialogDescription>
+            {canManageBranches &&
+              (workshopQuery.data ? (
+                <WorkshopBranchForm
+                  workshop={workshopQuery.data}
+                  onSuccess={() => {
+                    setBranchDialogOpen(false);
+                    // Al crear, el banner (y su CTA) se desmonta al pasar a
+                    // "ready": el foco va al selector de sucursal, que ya
+                    // tiene la nueva opción disponible.
+                    setTimeout(() => branchSelectRef.current?.focus(), 0);
+                  }}
+                  onCancel={() => setBranchDialogOpen(false)}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground" role="status">
+                  No pudimos cargar los datos del taller. Cerrá y reintentá.
+                </p>
+              ))}
+          </DialogPopup>
+        )}
+      </Dialog>
+
       {success ? (
         <SuccessSection
           success={success}
@@ -1531,6 +1622,7 @@ export default function NewCareEpisodePage() {
                       <Label htmlFor="branchId">Sucursal</Label>
                       <Select
                         id="branchId"
+                        ref={branchSelectRef}
                         className="bg-card"
                         value={branchId ?? ""}
                         onChange={(event) =>
@@ -1538,16 +1630,20 @@ export default function NewCareEpisodePage() {
                             shouldValidate: true,
                           })
                         }
-                        disabled={branchesLoading || branches.length === 0}
-                        aria-invalid={
-                          !!errors.branchId ||
-                          (branches.length === 0 && !branchesLoading)
+                        disabled={branchesLoading || isBranchBlocked}
+                        aria-invalid={!!errors.branchId || isBranchBlocked}
+                        aria-describedby={
+                          isBranchBlocked
+                            ? BRANCH_REQUIRED_BANNER_ID
+                            : undefined
                         }
                       >
                         <option value="">
                           {branchesLoading
                             ? "Cargando sucursales..."
-                            : "Seleccionar sucursal"}
+                            : isBranchBlocked
+                              ? "Sin sucursales activas"
+                              : "Seleccionar sucursal"}
                         </option>
                         {branches.map((branch) => (
                           <option key={branch.id} value={branch.id}>
@@ -1558,21 +1654,6 @@ export default function NewCareEpisodePage() {
                       </Select>
                       {errors.branchId && (
                         <FieldError>{errors.branchId.message}</FieldError>
-                      )}
-                      {!branchesLoading && branches.length === 0 && (
-                        <p
-                          className="text-sm text-muted-foreground"
-                          role="alert"
-                        >
-                          El taller no tiene sucursales activas configuradas. No
-                          se puede registrar una atención hasta que exista al
-                          menos una sucursal.
-                        </p>
-                      )}
-                      {workshopQuery.isError && (
-                        <p className="text-sm text-destructive" role="alert">
-                          No se pudieron cargar las sucursales del taller.
-                        </p>
                       )}
                     </div>
 
@@ -1786,7 +1867,10 @@ export default function NewCareEpisodePage() {
               <Button
                 type="submit"
                 className="w-full"
-                disabled={isSubmitting || branches.length === 0}
+                disabled={isSubmitting || isBranchBlocked}
+                aria-describedby={
+                  isBranchBlocked ? BRANCH_REQUIRED_BANNER_ID : undefined
+                }
               >
                 {isSubmitting ? (
                   <>

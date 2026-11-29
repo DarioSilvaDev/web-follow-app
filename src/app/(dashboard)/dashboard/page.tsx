@@ -36,6 +36,10 @@ import { TraceabilitySummaryCard } from "@/components/dashboard/traceability-sum
 import { VehicleTimelineCard } from "@/components/dashboard/vehicle-timeline-card";
 import { useAuth } from "@/hooks/use-auth";
 import { useActiveContext } from "@/hooks/use-active-context";
+import {
+  isWorkshopBranchBlocked,
+  useWorkshopBranchReadiness,
+} from "@/hooks/use-workshop-branch-readiness";
 import type { SessionUser } from "@/types/auth";
 import type { Vehicle } from "@/types/vehicle";
 
@@ -105,6 +109,7 @@ function DashboardContent({ user }: { user: SessionUser }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeContext = useActiveContext();
+  const { status: branchStatus } = useWorkshopBranchReadiness();
 
   const vehicleQuery = useQuery({
     queryKey: vehicleKeys.dashboard(),
@@ -146,7 +151,11 @@ function DashboardContent({ user }: { user: SessionUser }) {
   const isOwnerOfActive = detailVehicle
     ? isVehicleOwner(detailVehicle, user.id)
     : false;
-  const registerCareHref = !activeVehicleId
+  // Un taller sin sucursales activas no puede dar de alta atenciones: se
+  // oculta el CTA del hero y de la timeline. PERSONAL y DEALERSHIP siguen
+  // igual (el alta del propietario guarda `branchId: null`).
+  const branchGateBlocks = isWorkshop && isWorkshopBranchBlocked(branchStatus);
+  const registerCareHref = !activeVehicleId || branchGateBlocks
     ? undefined
     : isWorkshop
       ? "/atenciones/nueva"

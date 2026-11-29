@@ -317,6 +317,11 @@ export default function AdminUserDetailPage() {
   const isDeleteConfirmed =
     deleteConfirm.trim().toLowerCase() === detailUser.email.toLowerCase();
 
+  // Barra de tabs del perfil 360: en mobile se ajusta en lugar de desbordar
+  // (4 tabs con contadores no caben en 360px). Mismo patrón que /workshops/[id].
+  const tabTriggerClass =
+    "h-auto rounded-none border-b-2 border-transparent px-2 py-2 text-xs text-muted-foreground sm:px-3 sm:text-sm data-[active]:border-primary data-[active]:bg-transparent data-[active]:text-primary data-[active]:shadow-none";
+
   return (
     <div className="flex flex-col gap-4">
       <AdminBreadcrumb items={breadcrumbItems} />
@@ -333,30 +338,29 @@ export default function AdminUserDetailPage() {
 
       {/* Header: identidad + acciones */}
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-4">
+        {/* Mobile: identidad y acciones en columnas separadas. El flex-row
+            forzado aplastaba la columna de texto ("E..", fechas en una línea
+            por palabra) cuando el header no entraba en el ancho del viewport. */}
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3 sm:gap-4">
             <div
               aria-hidden="true"
-              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary sm:h-14 sm:w-14 sm:text-lg"
             >
               {initials}
             </div>
-            <div className="min-w-0">
-              <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
-                <span className="truncate">{displayName}</span>
+            <div className="min-w-0 flex-1">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-lg sm:text-xl">
+                <span className="break-words">{displayName}</span>
                 {renderStatusBadge()}
               </CardTitle>
-              <CardDescription className="mt-1 truncate">
-                {detailUser.email}
-              </CardDescription>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Alta {formatAdminDate(detailUser.createdAt)} · Último acceso{" "}
-                {lastAccessLabel}
-              </p>
+              {/* Email, alta y último acceso viven UNA SOLA VEZ en la card
+                  "Identidad y contacto" del tab Resumen. El header queda como
+                  ancla de identidad + acciones (Impersonar / Suspender). */}
             </div>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-2">
-            <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:shrink-0 sm:items-end">
+            <div className="flex flex-wrap items-stretch gap-2 sm:justify-end">
               {/* Impersonar: reemplaza la sesión del admin por la del
                   usuario objetivo (cookie httpOnly, 1h). */}
               {canManage && !isSelf && (
@@ -368,20 +372,28 @@ export default function AdminUserDetailPage() {
                   }}
                 >
                   <DialogTrigger
-                    render={<Button variant="outline" size="sm" />}
+                    render={
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 flex-1 sm:min-h-0 sm:flex-none"
+                      />
+                    }
                   >
                     <UserRound className="h-3.5 w-3.5" />
                     Impersonar
                   </DialogTrigger>
                   <DialogPopup>
-                    <DialogTitle className="flex items-center gap-2">
+                    <DialogTitle className="flex items-start gap-2 text-base sm:text-lg">
                       <TriangleAlert
-                        className="h-5 w-5 text-warning"
+                        className="mt-0.5 h-5 w-5 shrink-0 text-warning"
                         aria-hidden="true"
                       />
-                      ¿Navegar como {displayName}?
+                      <span className="break-words">
+                        ¿Navegar como {displayName}?
+                      </span>
                     </DialogTitle>
-                    <DialogDescription>
+                    <DialogDescription className="break-words">
                       Vas a navegar como ese usuario: las próximas acciones
                       quedan a su nombre hasta que cierres la sesión o pase 1
                       hora. Tu sesión de administrador queda suspendida en este
@@ -392,12 +404,22 @@ export default function AdminUserDetailPage() {
                         {impersonateError}
                       </Callout>
                     )}
-                    <div className="mt-4 flex justify-end gap-2">
-                      <DialogClose render={<Button variant="outline" />}>
+                    {/* `whitespace-nowrap` de Button + flex-row desbordaba el
+                        popup en mobile: apilamos y damos ancho completo. */}
+                    <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                      <DialogClose
+                        render={
+                          <Button
+                            variant="outline"
+                            className="min-h-11 w-full sm:w-auto"
+                          />
+                        }
+                      >
                         Cancelar
                       </DialogClose>
                       <Button
                         variant="default"
+                        className="min-h-11 w-full sm:w-auto"
                         disabled={
                           impersonateMutation.isPending ||
                           detailUser.status !== "active"
@@ -423,7 +445,12 @@ export default function AdminUserDetailPage() {
                 <Dialog>
                   <DialogTrigger
                     render={
-                      <Button variant="outline" size="sm" disabled={isBusy} />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isBusy}
+                        className="min-h-11 flex-1 sm:min-h-0 sm:flex-none"
+                      />
                     }
                   >
                     {statusMutation.isPending && (
@@ -432,24 +459,32 @@ export default function AdminUserDetailPage() {
                     {isSuspended ? "Reactivar" : "Suspender"}
                   </DialogTrigger>
                   <DialogPopup>
-                    <DialogTitle>
+                    <DialogTitle className="break-words">
                       {isSuspended
                         ? `¿Reactivar a ${displayName}?`
                         : `¿Suspender a ${displayName}?`}
                     </DialogTitle>
-                    <DialogDescription>
+                    <DialogDescription className="break-words">
                       {isSuspended
                         ? "El usuario volverá a poder iniciar sesión con su cuenta."
                         : "El usuario no podrá iniciar sesión hasta que lo reactives. Sus vehículos y su historial se conservan."}
                     </DialogDescription>
-                    <div className="mt-4 flex justify-end gap-2">
-                      <DialogClose render={<Button variant="outline" />}>
+                    <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                      <DialogClose
+                        render={
+                          <Button
+                            variant="outline"
+                            className="min-h-11 w-full sm:w-auto"
+                          />
+                        }
+                      >
                         Cancelar
                       </DialogClose>
                       <DialogClose
                         render={
                           <Button
                             variant={isSuspended ? "default" : "destructive"}
+                            className="min-h-11 w-full sm:w-auto"
                             onClick={() =>
                               statusMutation.mutate(
                                 isSuspended ? "active" : "suspended",
@@ -478,15 +513,17 @@ export default function AdminUserDetailPage() {
 
       {/* Tabs del perfil 360 */}
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="resumen">Resumen</TabsTrigger>
-          <TabsTrigger value="talleres">
+        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-0.5 rounded-none border-b border-border bg-transparent p-0 sm:gap-1">
+          <TabsTrigger value="resumen" className={tabTriggerClass}>
+            Resumen
+          </TabsTrigger>
+          <TabsTrigger value="talleres" className={tabTriggerClass}>
             Talleres ({detailUser.workshopMemberships.length})
           </TabsTrigger>
-          <TabsTrigger value="concesionarias">
+          <TabsTrigger value="concesionarias" className={tabTriggerClass}>
             Concesionarias ({detailUser.dealershipMemberships.length})
           </TabsTrigger>
-          <TabsTrigger value="vehiculos">
+          <TabsTrigger value="vehiculos" className={tabTriggerClass}>
             Vehículos (
             {detailUser.vehicles.length + detailUser.vehicleAccesses.length})
           </TabsTrigger>
@@ -735,10 +772,12 @@ export default function AdminUserDetailPage() {
                 Eliminar usuario
               </DialogTrigger>
               <DialogPopup>
-                <DialogTitle>¿Eliminar a {displayName}?</DialogTitle>
-                <DialogDescription>
+                <DialogTitle className="break-words">
+                  ¿Eliminar a {displayName}?
+                </DialogTitle>
+                <DialogDescription className="break-words">
                   Para confirmar, escribí el email del usuario:{" "}
-                  <span className="font-medium text-foreground">
+                  <span className="break-all font-medium text-foreground">
                     {detailUser.email}
                   </span>
                 </DialogDescription>
@@ -760,12 +799,20 @@ export default function AdminUserDetailPage() {
                     autoComplete="off"
                   />
                 </div>
-                <div className="mt-4 flex justify-end gap-2">
-                  <DialogClose render={<Button variant="outline" />}>
+                <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <DialogClose
+                    render={
+                      <Button
+                        variant="outline"
+                        className="min-h-11 w-full sm:w-auto"
+                      />
+                    }
+                  >
                     Cancelar
                   </DialogClose>
                   <Button
                     variant="destructive"
+                    className="min-h-11 w-full sm:w-auto"
                     disabled={!isDeleteConfirmed || deleteMutation.isPending}
                     onClick={() => deleteMutation.mutate()}
                   >

@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Loader2, Plus, RotateCw, Search, Wrench, X } from "lucide-react";
+import { Loader2, Plus, RotateCw, Search, Store, Wrench, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import { CareEpisodeTable } from "@/components/care-episode/care-episode-table";
+import { BranchRequiredCallout } from "@/components/workshop/branch-required-callout";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -16,6 +17,10 @@ import { PageHeader, PageTitle } from "@/components/ui/page-header";
 import { useActiveContext } from "@/hooks/use-active-context";
 import { useAuth } from "@/hooks/use-auth";
 import { useDebounce } from "@/hooks/use-debounce";
+import {
+  isWorkshopBranchBlocked,
+  useWorkshopBranchReadiness,
+} from "@/hooks/use-workshop-branch-readiness";
 import { careEpisodeApi } from "@/lib/api";
 import { MEDIA_STALE_TIME } from "@/lib/constants";
 import { formatLicensePlateInput } from "@/lib/license-plate";
@@ -42,6 +47,9 @@ export default function AtencionesPage() {
     activeContext?.type === "WORKSHOP" ? activeContext.workshopId : null;
   const { status, user } = useAuth();
   const router = useRouter();
+  const { status: branchStatus, canManageBranches } =
+    useWorkshopBranchReadiness();
+  const isBranchBlocked = isWorkshopBranchBlocked(branchStatus);
 
   const workshopName = user?.workshopMemberships.find(
     (membership) => membership.workshopId === workshopId,
@@ -143,17 +151,40 @@ export default function AtencionesPage() {
           title="Atenciones"
           description={`Atenciones registradas por ${workshopName ?? "tu taller"}`}
           actions={
-            items.length > 0 || effectiveQ !== "" ? (
-              <Link href="/atenciones/nueva" className="w-full sm:w-auto">
-                <Button className="min-h-11 w-full justify-center px-5">
-                  <Plus className="mr-1.5" aria-hidden="true" />
-                  Registrar servicio
-                </Button>
-              </Link>
-            ) : undefined
+            isBranchBlocked
+              ? canManageBranches ? (
+                  <Link
+                    href={`/workshops/${workshopId}?tab=sucursales`}
+                    className="w-full sm:w-auto"
+                  >
+                    <Button className="min-h-11 w-full justify-center px-5">
+                      <Store className="mr-1.5" aria-hidden="true" />
+                      Agregar sucursal
+                    </Button>
+                  </Link>
+                ) : undefined
+              : items.length > 0 || effectiveQ !== "" ? (
+                <Link href="/atenciones/nueva" className="w-full sm:w-auto">
+                  <Button className="min-h-11 w-full justify-center px-5">
+                    <Plus className="mr-1.5" aria-hidden="true" />
+                    Registrar servicio
+                  </Button>
+                </Link>
+              ) : undefined
           }
         />
       </PageHeader>
+
+      {/* Gate de sucursales: banner único entre el header y el buscador. La
+          búsqueda por patente y la tabla siguen funcionando con 0 sucursales. */}
+      {isBranchBlocked && (
+        <BranchRequiredCallout
+          variant={canManageBranches ? "can-manage" : "read-only"}
+          workshopId={workshopId}
+          // El header ya tiene el CTA de alta; no duplicar el link acá.
+          action={canManageBranches ? null : undefined}
+        />
+      )}
 
       {/* Búsqueda por patente (D-F023-1a): input controlado + debounce, label
           sr-only y UN solo botón X para limpiar (se oculta el nativo que el
@@ -263,11 +294,17 @@ export default function AtencionesPage() {
               <EmptyState
                 icon={Wrench}
                 title="Todavía no hay atenciones registradas"
-                description="Cuando ingreses un vehículo o verifiques un servicio del propietario, vas a verlo acá."
+                description={
+                  isBranchBlocked
+                    ? "Cuando agregues una sucursal y registres la primera atención, vas a verla acá."
+                    : "Cuando ingreses un vehículo o verifiques un servicio del propietario, vas a verlo acá."
+                }
                 action={
-                  <Link href="/atenciones/nueva" className={buttonVariants()}>
-                    Registrar servicio
-                  </Link>
+                  isBranchBlocked ? undefined : (
+                    <Link href="/atenciones/nueva" className={buttonVariants()}>
+                      Registrar servicio
+                    </Link>
+                  )
                 }
               />
             </CardContent>

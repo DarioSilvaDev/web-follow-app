@@ -49,6 +49,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { WorkshopSetupChecklist } from "@/components/onboarding/workshop-setup-checklist";
+import { BranchRequiredCallout } from "@/components/workshop/branch-required-callout";
+import {
+  isWorkshopBranchBlocked,
+  useWorkshopBranchReadiness,
+} from "@/hooks/use-workshop-branch-readiness";
 import { useWorkshopSetupSummary } from "@/hooks/use-workshop-setup";
 import type { SetupSection } from "@/lib/workshop-setup";
 import { careEpisodeApi } from "@/lib/api";
@@ -185,7 +190,12 @@ export function WorkshopOverviewSection({
   const episodes = episodesQuery.data?.data ?? [];
   const totalEpisodes = episodesQuery.data?.meta.total;
   const pendingVerifications = verificationsQuery.data?.length;
-  const branchesCount = workshop.branches?.length ?? workshop.branchCount ?? 0;
+  const { status: branchStatus, canManageBranches } =
+    useWorkshopBranchReadiness();
+  const isBranchBlocked = isWorkshopBranchBlocked(branchStatus);
+  // Solo `branches` (activas): `branchCount` incluye inactivas y NO es la
+  // etiqueta "Sucursales activas".
+  const branchesCount = workshop.branches?.length ?? 0;
 
   // Checklist completo → no se monta su columna y la tabla ocupa todo el
   // ancho. El propio checklist sigue ocultándose por si se usa aisladamente.
@@ -209,6 +219,25 @@ export function WorkshopOverviewSection({
 
   return (
     <div className="flex flex-col gap-4">
+      {isBranchBlocked && (
+        <BranchRequiredCallout
+          variant={canManageBranches ? "can-manage" : "read-only"}
+          workshopId={workshop.id}
+          action={
+            <>
+              <Button
+                type="button"
+                className="min-h-11 px-5"
+                variant={canManageBranches ? "default" : "outline"}
+                onClick={() => onNavigateSection("sucursales")}
+              >
+                <Store className="mr-1.5" aria-hidden="true" />
+                {canManageBranches ? "Agregar sucursal" : "Ver sucursales"}
+              </Button>
+            </>
+          }
+        />
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Stat
           label="Atenciones registradas"
@@ -230,9 +259,10 @@ export function WorkshopOverviewSection({
         <Stat
           label="Sucursales activas"
           value={branchesCount}
-          hint={branchesCount === 0 ? "necesitás una para operar" : undefined}
+          hint={branchesCount === 0 ? "Necesitás una para registrar atenciones" : undefined}
           icon={Store}
           linkLabel="Ver detalle"
+          tone={branchesCount === 0 ? "warning" : "primary"}
           onClick={() => onNavigateSection("sucursales")}
         />
       </div>
@@ -289,13 +319,19 @@ export function WorkshopOverviewSection({
               <EmptyState
                 icon={Wrench}
                 title="Todavía no hay atenciones registradas"
-                description="Cuando ingreses un vehículo o verifiques un servicio del propietario, vas a verlo acá."
+                description={
+                  isBranchBlocked
+                    ? "Cuando agregues una sucursal y registres la primera atención, vas a verla acá."
+                    : "Cuando ingreses un vehículo o verifiques un servicio del propietario, vas a verlo acá."
+                }
                 action={
-                  <Link href="/atenciones/nueva">
-                    <Button className="min-h-11 px-5">
-                      Registrar servicio
-                    </Button>
-                  </Link>
+                  isBranchBlocked ? undefined : (
+                    <Link href="/atenciones/nueva">
+                      <Button className="min-h-11 px-5">
+                        Registrar servicio
+                      </Button>
+                    </Link>
+                  )
                 }
               />
             ) : (
