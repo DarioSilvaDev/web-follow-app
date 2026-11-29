@@ -53,6 +53,8 @@ vi.mock("@/lib/api", () => ({
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "w1" }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  // La página lee `?tab=sucursales` para el tab inicial (Suspense en prod).
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 // El Link real necesita router context → mock funcional (patrón del repo).

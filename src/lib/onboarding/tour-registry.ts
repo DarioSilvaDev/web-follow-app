@@ -7,6 +7,11 @@
  * Los pasos apuntan a elementos con atributo `data-tour` del DOM real.
  * Los pasos que pueden no existir en mobile se marcan como `optional: true`.
  *
+ * Los CTAs "Nueva atención" / "Registrar servicio" conservan su `data-tour`
+ * SOLO mientras mantienen esa etiqueta y ese destino: con 0 sucursales activas
+ * se reemplazan por "Agregar sucursal" / "Ver sucursales" y el paso (optional)
+ * se omite solo. No hay que reconfigurar el tour para ese estado.
+ *
  * Máximo 3-5 pasos por tour.
  */
 
@@ -53,16 +58,14 @@ export const TOUR_REGISTRY: Record<TourId, TourDefinition> = {
         id: "dashboard-vehicle-selector",
         target: '[data-tour="dashboard-vehicle-selector"]',
         title: "Seleccioná tu vehículo activo",
-        body:
-          "El vehículo activo se muestra en el centro del dashboard. Elegí uno de la lista para ver su historia y trazabilidad.",
+        body: "El vehículo activo se muestra en el centro del dashboard. Elegí uno de la lista para ver su historia y trazabilidad.",
         optional: true,
       },
       {
         id: "dashboard-nueva-atencion",
         target: '[data-tour="dashboard-nueva-atencion"]',
         title: "Registrá tu primera atención",
-        body:
-          "Usá 'Nueva atención' para hacer el check-in de un vehículo por patente y crear su episodio de servicio.",
+        body: "Usá 'Nueva atención' para hacer el check-in de un vehículo por patente y crear su episodio de servicio. Si el taller no tiene sucursales activas, primero vas a ver 'Agregar sucursal'.",
         optional: true,
       },
     ],
@@ -76,24 +79,21 @@ export const TOUR_REGISTRY: Record<TourId, TourDefinition> = {
         id: "branch-tab",
         target: '[data-tour="workshop-tab-sucursales"]',
         title: "Pestaña Sucursales",
-        body:
-          "Acá podés gestionar las sucursales de tu taller. Necesitás al menos una para registrar atenciones.",
+        body: "Acá podés gestionar las sucursales de tu taller. Necesitás al menos una sucursal activa para registrar atenciones.",
         optional: true,
       },
       {
         id: "branch-new-btn",
         target: '[data-tour="workshop-btn-nueva-sucursal"]',
         title: "Agregar sucursal",
-        body:
-          "Clic acá para crear una nueva sucursal con nombre, dirección y contacto.",
+        body: "Clic acá para crear una nueva sucursal con nombre, dirección y contacto.",
         optional: true,
       },
       {
         id: "branch-form",
         target: '[data-tour="workshop-form-sucursal"]',
         title: "Completá los datos",
-        body:
-          "Ingresá el nombre de la sucursal (obligatorio) y los datos de contacto. La sede principal se marca con el check.",
+        body: "Ingresá el nombre de la sucursal (obligatorio) y los datos de contacto. La sede principal se marca con el check.",
         optional: true,
       },
     ],
@@ -101,38 +101,35 @@ export const TOUR_REGISTRY: Record<TourId, TourDefinition> = {
   profile: {
     id: "profile",
     label: "Completar perfil",
-    description: "Completá los datos del taller para que tus clientes te encuentren.",
+    description:
+      "Completá los datos del taller para que tus clientes te encuentren.",
     steps: [
       {
         id: "profile-tab",
         target: '[data-tour="workshop-tab-datos"]',
         title: "Pestaña Datos",
-        body:
-          "Acá editás la información del taller: nombre, contacto, sitio web y descripción.",
+        body: "Acá editás la información del taller: nombre, contacto, sitio web y descripción.",
         optional: true,
       },
       {
         id: "profile-website",
         target: '[data-tour="workshop-input-website"]',
         title: "Sitio web",
-        body:
-          "Agregá tu sitio web para que los clientes puedan conocerte mejor.",
+        body: "Agregá tu sitio web para que los clientes puedan conocerte mejor.",
         optional: true,
       },
       {
         id: "profile-description",
         target: '[data-tour="workshop-input-description"]',
         title: "Descripción",
-        body:
-          "Describe los servicios que ofrece tu taller. Esta información aparece en el perfil público.",
+        body: "Describe los servicios que ofrece tu taller. Esta información aparece en el perfil público.",
         optional: true,
       },
       {
         id: "profile-save",
         target: '[data-tour="workshop-btn-guardar-datos"]',
         title: "Guardar cambios",
-        body:
-          "No olvides guardar los cambios para que se persistan en el sistema.",
+        body: "No olvides guardar los cambios para que se persistan en el sistema.",
         optional: true,
       },
     ],
@@ -146,24 +143,21 @@ export const TOUR_REGISTRY: Record<TourId, TourDefinition> = {
         id: "specialty-tab",
         target: '[data-tour="workshop-tab-especialidades"]',
         title: "Pestaña Especialidades",
-        body:
-          "Acá cargás las especialidades de tu taller. Sin especialidades, el sistema avisa que faltan (no bloquea la operación).",
+        body: "Acá cargás las especialidades de tu taller. Tus clientes ven qué servicios ofrecés.",
         optional: true,
       },
       {
         id: "specialty-new-btn",
         target: '[data-tour="workshop-btn-nueva-especialidad"]',
         title: "Agregar especialidad",
-        body:
-          "Elegí una especialidad del catálogo y guardá. Podés sumar todas las que necesites.",
+        body: "Elegí una especialidad del catálogo y guardá. Podés sumar todas las que necesites.",
         optional: true,
       },
       {
         id: "specialty-catalog",
         target: '[data-tour="workshop-select-especialidad"]',
         title: "Elegí del catálogo",
-        body:
-          "Seleccioná una especialidad del catálogo público. Las especialidades determinan qué tipos de atención podés registrar.",
+        body: "Seleccioná una especialidad del catálogo público. Las especialidades determinan qué tipos de atención podés registrar.",
         optional: true,
       },
     ],
@@ -177,16 +171,14 @@ export const TOUR_REGISTRY: Record<TourId, TourDefinition> = {
         id: "care-episode-cta-workshop",
         target: '[data-tour="workshop-cta-registrar"]',
         title: "Registrar servicio",
-        body:
-          "Desde acá entrás al check-in. Buscá el vehículo por patente, elegí la sucursal y completá el ingreso para crear el episodio de servicio.",
+        body: "Desde acá entrás al check-in. Buscá el vehículo por patente, elegí la sucursal y completá el ingreso para crear el episodio de servicio. Sin sucursales activas, el botón se reemplaza por 'Agregar sucursal' o 'Ver sucursales'.",
         optional: true,
       },
       {
         id: "care-episode-cta-dashboard",
         target: '[data-tour="dashboard-nueva-atencion"]',
         title: "Nueva atención",
-        body:
-          "También podés registrar una atención desde el dashboard. El flujo es el mismo: patente → sucursal → datos del servicio.",
+        body: "También podés registrar una atención desde el dashboard. El flujo es el mismo: patente → sucursal → datos del servicio. Si no hay sucursales activas, el CTA lleva a cargar una.",
         optional: true,
       },
     ],
