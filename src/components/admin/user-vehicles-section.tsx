@@ -13,7 +13,12 @@
  *
  * NO existen rutas admin de detalle de vehículo; el texto de la patente es
  * plano a propósito (no se inventan rutas).
+ *
+ * Presentación: tarjetas en grilla, NO tabla con scroll horizontal. En mobile
+ * una columna; desde `sm`, dos. La lista mantiene la semántica con `ul/li` y
+ * cada tarjeta agrupa patente + estado, vehículo y metadatos en un solo lugar.
  */
+import type { ReactNode } from "react";
 import { Car, KeyRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,6 +47,26 @@ const OWNERSHIP_MAP: Record<
   co_owner: { label: "Co-titular", variant: "info" },
   company: { label: "Concesionaria", variant: "secondary" },
 };
+
+/** Par etiqueta/valor de los metadatos de cada tarjeta. */
+function Detail({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-[0.7rem] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </dt>
+      <dd className="break-words text-xs font-medium text-foreground">
+        {children}
+      </dd>
+    </div>
+  );
+}
 
 export interface UserVehiclesSectionProps {
   vehicles: AdminUserVehicleSummary[];
@@ -78,75 +103,60 @@ export function UserVehiclesSection({
             Propios ({vehicles.length})
           </CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent>
           {vehicles.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No tiene vehículos a su nombre.
             </p>
           ) : (
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">
-                Vehículos a nombre del usuario (tenencias vigentes)
-              </caption>
-              <thead>
-                <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Patente
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Vehículo
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Año
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Tenencia
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Desde
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {vehicles.map((item) => {
-                  const ownership = OWNERSHIP_MAP[item.ownershipType] ?? {
-                    label: item.ownershipType,
-                    variant: "secondary" as const,
-                  };
-                  return (
-                    <tr
-                      key={item.id}
-                      className="border-b border-border last:border-b-0"
-                    >
-                      <td className="px-3 py-2.5 font-mono font-medium text-foreground">
-                        {item.licensePlate}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span className="text-foreground">
-                          {vehicleLabel(item)}
+            <ul
+              aria-label="Vehículos a nombre del usuario (tenencias vigentes)"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
+              {vehicles.map((item) => {
+                const ownership = OWNERSHIP_MAP[item.ownershipType] ?? {
+                  label: item.ownershipType,
+                  variant: "secondary" as const,
+                };
+                return (
+                  <li
+                    key={item.id}
+                    className="rounded-lg border border-border p-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <Car
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span className="break-all font-mono font-medium text-foreground">
+                          {item.licensePlate}
                         </span>
-                        {item.dealershipName && (
-                          <span className="block text-xs text-muted-foreground">
-                            Consignación de {item.dealershipName}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-muted-foreground">
+                      </span>
+                      <Badge variant={ownership.variant}>
+                        {ownership.label}
+                      </Badge>
+                    </div>
+                    <p className="mt-2 break-words text-sm text-foreground">
+                      {vehicleLabel(item)}
+                    </p>
+                    {item.dealershipName && (
+                      <p className="mt-1 break-words text-xs text-muted-foreground">
+                        Consignación de {item.dealershipName}
+                      </p>
+                    )}
+                    <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+                      <Detail label="Año">
                         {item.manufactureYear ?? "—"}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <Badge variant={ownership.variant}>
-                          {ownership.label}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2.5 text-muted-foreground">
+                      </Detail>
+                      <Detail label="Desde">
                         {formatAdminDate(item.startsAt)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </Detail>
+                    </dl>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </CardContent>
       </Card>
@@ -155,65 +165,56 @@ export function UserVehiclesSection({
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <KeyRound
+              className="h-4 w-4 text-muted-foreground"
+              aria-hidden="true"
+            />
             Con acceso ({vehicleAccesses.length})
           </CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent>
           {vehicleAccesses.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No tiene accesos vigentes a vehículos de terceros.
             </p>
           ) : (
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">
-                Accesos vigentes a vehículos de terceros
-              </caption>
-              <thead>
-                <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Patente
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Vehículo
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Otorgado por
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Expira
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {vehicleAccesses.map((access) => (
-                  <tr
-                    key={access.id}
-                    className="border-b border-border last:border-b-0"
-                  >
-                    <td className="px-3 py-2.5 font-mono font-medium text-foreground">
+            <ul
+              aria-label="Accesos vigentes a vehículos de terceros"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
+              {vehicleAccesses.map((access) => (
+                <li
+                  key={access.id}
+                  className="rounded-lg border border-border p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <Car
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="break-all font-mono font-medium text-foreground">
                       {access.licensePlate}
-                    </td>
-                    <td className="px-3 py-2.5 text-foreground">
-                      {vehicleLabel(access)}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span className="text-foreground">
-                        {access.grantedByName}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
+                    </span>
+                  </div>
+                  <p className="mt-2 break-words text-sm text-foreground">
+                    {vehicleLabel(access)}
+                  </p>
+                  <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+                    <Detail label="Otorgado por">
+                      <span className="block">{access.grantedByName}</span>
+                      <span className="block break-all font-normal text-muted-foreground">
                         {access.grantedByEmail}
                       </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-muted-foreground">
+                    </Detail>
+                    <Detail label="Expira">
                       {access.expiresAt
                         ? formatAdminDate(access.expiresAt)
                         : "Sin vencimiento"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </Detail>
+                  </dl>
+                </li>
+              ))}
+            </ul>
           )}
         </CardContent>
       </Card>
