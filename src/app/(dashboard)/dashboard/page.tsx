@@ -21,12 +21,14 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Car, Loader2, Plus, RotateCw } from "lucide-react";
+import { Car, Plus, RotateCw } from "lucide-react";
 import { vehicleApi } from "@/lib/api";
 import { vehicleKeys } from "@/lib/query-keys";
+import { isVehicleOwner } from "@/lib/vehicle-ownership";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LoadingState } from "@/components/ui/loading-state";
 import { typeScale } from "@/components/ui/type-scale";
 
 import { DashboardActions } from "@/components/dashboard/dashboard-actions";
@@ -41,31 +43,6 @@ import {
   useWorkshopBranchReadiness,
 } from "@/hooks/use-workshop-branch-readiness";
 import type { SessionUser } from "@/types/auth";
-import type { Vehicle } from "@/types/vehicle";
-
-function isVehicleOwner(vehicle: Vehicle, userId: string | undefined): boolean {
-  if (!userId) return false;
-  return (
-    vehicle.ownerships?.some(
-      (o) => o.userId === userId && o.type === "owner" && !o.endsAt,
-    ) ?? false
-  );
-}
-
-function LoadingState() {
-  return (
-    <div
-      className="flex items-center justify-center py-12"
-      role="status"
-      aria-label="Cargando"
-    >
-      <Loader2
-        className="h-6 w-6 animate-spin text-muted-foreground"
-        aria-hidden="true"
-      />
-    </div>
-  );
-}
 
 function HeroSkeleton() {
   return (
@@ -136,7 +113,7 @@ function DashboardContent({ user }: { user: SessionUser }) {
   });
 
   const historyQuery = useQuery({
-    queryKey: [...vehicleKeys.detail(activeVehicleId ?? "none"), "history"],
+    queryKey: vehicleKeys.history(activeVehicleId ?? "none"),
     queryFn: () => vehicleApi.getVehicleHistory(activeVehicleId as string),
     enabled: Boolean(activeVehicleId),
     retry: false,

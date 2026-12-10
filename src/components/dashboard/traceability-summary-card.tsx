@@ -17,7 +17,7 @@ import { ArrowRight, Check, FileText, Minus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { formatDate, formatDateOnly, toDateOnly } from "@/lib/format-date";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type { Vehicle, VehicleCareEpisode } from "@/types/vehicle";
 
 interface TraceabilitySummaryCardProps {

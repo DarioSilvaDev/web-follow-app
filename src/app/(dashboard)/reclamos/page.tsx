@@ -15,6 +15,7 @@ import { useActiveContext } from "@/hooks/use-active-context";
 import { useAuth } from "@/hooks/use-auth";
 import { canInWorkshop } from "@/lib/admin-access";
 import { vehicleClaimApi } from "@/lib/api";
+import { vehicleClaimKeys } from "@/lib/query-keys";
 import { CLAIM_PANEL_NO_PERMISSION } from "@/lib/vehicle-claim-errors";
 import { CLAIM_STATUS_BADGES } from "@/components/vehicle-claim/claim-status";
 import type {
@@ -101,7 +102,7 @@ export default function ReclamosPage() {
 
   // MISMA key y MISMA query que el panel de la atención (cache compartida).
   const listQuery = useQuery({
-    queryKey: ["vehicle-claims", "list", workshopId],
+    queryKey: vehicleClaimKeys.list(workshopId),
     queryFn: () => vehicleClaimApi.listClaims({ page: 1, limit: 100 }),
     enabled: canList && workshopId !== null,
     retry: false,

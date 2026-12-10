@@ -14,6 +14,7 @@ import { errorStatus } from "@/lib/api-error";
 import { MEDIA_STALE_TIME } from "@/lib/constants";
 import { activeConsignmentDealership } from "@/lib/consignment";
 import { vehicleKeys } from "@/lib/query-keys";
+import { isVehicleOwner } from "@/lib/vehicle-ownership";
 import { VehicleHeader } from "@/components/vehicle/vehicle-header";
 import { PhotosSection } from "@/components/vehicle/photos-section";
 import { DocumentsSection } from "@/components/vehicle/documents-section";
@@ -21,7 +22,8 @@ import { DocumentsSection } from "@/components/vehicle/documents-section";
 import { HistorySection } from "@/components/vehicle/history-section";
 import { VehicleDetailSkeleton } from "@/components/vehicle/vehicle-detail-skeleton";
 import { TransferDialog } from "@/components/transfer/transfer-dialog";
-import type { Vehicle } from "@/types/vehicle";
+import { Can } from "@/components/auth/can";
+import { PERMISSIONS } from "@/constants/permissions";
 
 // ---------------------------------------------------------------------------
 // Page — /vehicles/[id]
@@ -31,17 +33,6 @@ import type { Vehicle } from "@/types/vehicle";
 // extraídos. Este archivo concentra las 4 queries en paralelo (F-013 §5),
 // los estados de carga/error (RF-6) y las acciones según rol/contexto.
 // ---------------------------------------------------------------------------
-
-/** Mismo mecanismo que el listado (D-039 / RF-1): owner = ownership activa
- *  (endsAt null) con type "owner" y userId = usuario actual. */
-function isVehicleOwner(vehicle: Vehicle, userId: string | undefined): boolean {
-  if (!userId) return false;
-  return (
-    vehicle.ownerships?.some(
-      (o) => o.userId === userId && o.type === "owner" && !o.endsAt,
-    ) ?? false
-  );
-}
 
 export default function VehicleDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -58,7 +49,7 @@ export default function VehicleDetailPage() {
   });
 
   const photosQuery = useQuery({
-    queryKey: [...vehicleKeys.detail(id), "photos"],
+    queryKey: vehicleKeys.photos(id),
     queryFn: () => vehicleApi.listPhotos(id),
     retry: false,
     // URLs firmadas (~1 h en backend): 5 min evita refetch en cada mount.
@@ -66,7 +57,7 @@ export default function VehicleDetailPage() {
   });
 
   const documentsQuery = useQuery({
-    queryKey: [...vehicleKeys.detail(id), "documents"],
+    queryKey: vehicleKeys.documents(id),
     queryFn: () => vehicleApi.listDocuments(id),
     retry: false,
     // Idem photosQuery — URLs firmadas con expiración.
@@ -75,7 +66,7 @@ export default function VehicleDetailPage() {
 
   // F-014 §5: 4ª llamada en paralelo (no bloquea la carga inicial del ficha).
   const historyQuery = useQuery({
-    queryKey: [...vehicleKeys.detail(id), "history"],
+    queryKey: vehicleKeys.history(id),
     queryFn: () => vehicleApi.getVehicleHistory(id),
     retry: false,
   });
@@ -212,30 +203,32 @@ export default function VehicleDetailPage() {
             </Link>
             {/* Fase 1 / D-078: CTA de transferencia — owner + contexto PERSONAL
                 (un taller activo devolvería 403 en el flujo de propietario). */}
-            <button
-              type="button"
-              onClick={() => setTransferOpen(true)}
-              className="group flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              <span
-                aria-hidden="true"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
+            <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
+              <button
+                type="button"
+                onClick={() => setTransferOpen(true)}
+                className="group flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
               >
-                <ArrowRightLeft className="h-5 w-5 text-primary" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-foreground">
-                  Transferir vehículo
+                <span
+                  aria-hidden="true"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
+                >
+                  <ArrowRightLeft className="h-5 w-5 text-primary" />
                 </span>
-                <span className="block text-xs text-muted-foreground">
-                  Cambiar titularidad
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-foreground">
+                    Transferir vehículo
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    Cambiar titularidad
+                  </span>
                 </span>
-              </span>
-              <ArrowRight
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 motion-reduce:translate-x-0"
-              />
-            </button>
+                <ArrowRight
+                  aria-hidden="true"
+                  className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 motion-reduce:translate-x-0"
+                />
+              </button>
+            </Can>
             <TransferDialog
               open={transferOpen}
               onOpenChange={setTransferOpen}
@@ -257,7 +250,7 @@ export default function VehicleDetailPage() {
         isError={photosQuery.isError}
         refetch={() =>
           queryClient.invalidateQueries({
-            queryKey: [...vehicleKeys.detail(vehicle.id), "photos"],
+            queryKey: vehicleKeys.photos(vehicle.id),
           })
         }
       />
@@ -271,7 +264,7 @@ export default function VehicleDetailPage() {
         isError={documentsQuery.isError}
         refetch={() =>
           queryClient.invalidateQueries({
-            queryKey: [...vehicleKeys.detail(vehicle.id), "documents"],
+            queryKey: vehicleKeys.documents(vehicle.id),
           })
         }
       />
@@ -287,7 +280,7 @@ export default function VehicleDetailPage() {
         isError={historyQuery.isError}
         refetch={() =>
           queryClient.invalidateQueries({
-            queryKey: [...vehicleKeys.detail(vehicle.id), "history"],
+            queryKey: vehicleKeys.history(vehicle.id),
           })
         }
         vehicleId={vehicle.id}

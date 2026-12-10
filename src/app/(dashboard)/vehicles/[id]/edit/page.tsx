@@ -21,7 +21,7 @@ import {
   type CatalogOption,
 } from "@/components/vehicle/vehicle-form-fields";
 import { vehicleApi } from "@/lib/api";
-import { invalidateVehicleViews, vehicleKeys } from "@/lib/query-keys";
+import { invalidateVehicleViews, vehicleCatalogKeys, vehicleKeys } from "@/lib/query-keys";
 import { VIN_CORRECTION_ENABLED } from "@/lib/feature-flags";
 import type { Vehicle } from "@/types/vehicle";
 import {
@@ -122,12 +122,12 @@ export default function EditVehiclePage() {
   // Catalog cascade (D-038): marca → modelo (MVP sin versiones). Brands on
   // mount; models on demand (RF-4).
   const brandsQuery = useQuery({
-    queryKey: ["vehicle-brands"],
+    queryKey: vehicleCatalogKeys.brands(),
     queryFn: vehicleApi.listBrands,
   });
 
   const modelsQuery = useQuery({
-    queryKey: ["vehicle-models", selectedBrandId],
+    queryKey: vehicleCatalogKeys.models(selectedBrandId),
     queryFn: () => vehicleApi.listModels(selectedBrandId),
     enabled: selectedBrandId !== "",
   });

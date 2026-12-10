@@ -71,6 +71,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useActiveContext } from "@/hooks/use-active-context";
 import { canInWorkshop } from "@/lib/admin-access";
 import { vehicleClaimApi } from "@/lib/api";
+import { vehicleClaimKeys } from "@/lib/query-keys";
 import {
   CLAIM_PANEL_ALREADY_TAKEN,
   CLAIM_PANEL_ALREADY_TAKEN_HELPER,
@@ -161,7 +162,7 @@ export function ClaimInvitePanel({
   );
 
   const listQuery = useQuery({
-    queryKey: ["vehicle-claims", "list", workshopId],
+    queryKey: vehicleClaimKeys.list(workshopId),
     queryFn: () => vehicleClaimApi.listClaims({ page: 1, limit: 100 }),
     enabled: canList && activeWorkshopId !== null && activeWorkshopId === workshopId,
     retry: false,
@@ -173,14 +174,14 @@ export function ClaimInvitePanel({
   const inviteId = invite?.id ?? null;
 
   const detailQuery = useQuery({
-    queryKey: ["vehicle-claims", "detail", inviteId],
+    queryKey: vehicleClaimKeys.detail(inviteId),
     queryFn: () => vehicleClaimApi.getClaim(inviteId as string),
     enabled: inviteId !== null,
     retry: false,
   });
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["vehicle-claims"] });
+    queryClient.invalidateQueries({ queryKey: vehicleClaimKeys.all });
 
   const createMutation = useMutation({
     mutationFn: () =>

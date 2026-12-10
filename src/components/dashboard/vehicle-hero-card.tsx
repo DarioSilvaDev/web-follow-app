@@ -47,7 +47,7 @@ import {
 import { MileageRegisterDialog } from "@/components/vehicle/mileage-register-dialog";
 import { formatDate } from "@/lib/format-date";
 import { latestEpisodeMileage, mileageSourceLabel } from "@/lib/vehicle-history";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type { Vehicle, VehicleCareEpisode } from "@/types/vehicle";
 
 /** Estado de la historia, derivado SOLO de careEpisodes reales. */

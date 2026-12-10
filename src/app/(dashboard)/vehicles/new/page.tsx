@@ -15,7 +15,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useActiveContext } from "@/hooks/use-active-context";
 import { getActiveContext } from "@/lib/active-context";
 import { isValidLicensePlate } from "@/lib/license-plate";
-import { invalidateVehicleViews } from "@/lib/query-keys";
+import { invalidateVehicleViews, vehicleCatalogKeys } from "@/lib/query-keys";
 import { vehicleApi } from "@/lib/api";
 import {
   VehicleCatalogFields,
@@ -108,12 +108,12 @@ export default function NewVehiclePage() {
   // Catalog cascade (D-038): marca → modelo (MVP sin versiones). Brands on
   // mount; models on demand (RF-4).
   const brandsQuery = useQuery({
-    queryKey: ["vehicle-brands"],
+    queryKey: vehicleCatalogKeys.brands(),
     queryFn: vehicleApi.listBrands,
   });
 
   const modelsQuery = useQuery({
-    queryKey: ["vehicle-models", selectedBrandId],
+    queryKey: vehicleCatalogKeys.models(selectedBrandId),
     queryFn: () => vehicleApi.listModels(selectedBrandId),
     enabled: selectedBrandId !== "",
   });

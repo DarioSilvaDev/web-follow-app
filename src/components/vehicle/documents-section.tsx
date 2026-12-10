@@ -35,7 +35,7 @@ import {
 } from "@/lib/constants";
 import { vehicleApi } from "@/lib/api";
 import { formatDate } from "@/lib/format-date";
-import { vehicleKeys } from "@/lib/query-keys";
+import { vehicleCatalogKeys, vehicleKeys } from "@/lib/query-keys";
 import {
   VehicleMediaViewer,
   type MediaViewerItem,
@@ -102,7 +102,7 @@ export function DocumentsSection({
   // Catálogo de tipos de documento (GET /vehicles/documents/types — estático
   // del backend, staleTime largo = cache del lado cliente).
   const { data: docTypeOptions = [] } = useQuery<VehicleDocumentTypeOption[]>({
-    queryKey: ["vehicle-document-types"],
+    queryKey: vehicleCatalogKeys.documentTypes(),
     queryFn: () => vehicleApi.getDocumentTypes(),
     staleTime: CATALOG_STALE_TIME,
   });
@@ -137,7 +137,7 @@ export function DocumentsSection({
 
   const invalidate = () =>
     queryClient.invalidateQueries({
-      queryKey: [...vehicleKeys.detail(vehicleId), "documents"],
+      queryKey: vehicleKeys.documents(vehicleId),
     });
 
   const upload = useMutation({

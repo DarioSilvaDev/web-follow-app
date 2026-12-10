@@ -62,6 +62,17 @@ vi.mock("@/components/transfer/transfer-dialog", () => ({
   ),
 }));
 
+// Permisos de UI: permitir todas las acciones en tests de esta página.
+vi.mock("@/hooks/use-session-permissions", () => ({
+  useSessionPermissions: () => ({
+    can: () => true,
+    isSessionLoading: false,
+    permissions: new Set<string>(),
+    canAll: vi.fn(),
+    canAny: vi.fn(),
+  }),
+}));
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /**

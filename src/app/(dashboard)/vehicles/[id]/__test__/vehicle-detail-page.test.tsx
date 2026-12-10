@@ -104,6 +104,17 @@ vi.mock("@/components/ui/textarea", () => ({
   ),
 }));
 
+// Permisos de UI: permitir todas las acciones en tests de esta página.
+vi.mock("@/hooks/use-session-permissions", () => ({
+  useSessionPermissions: () => ({
+    can: () => true,
+    isSessionLoading: false,
+    permissions: new Set<string>(),
+    canAll: vi.fn(),
+    canAny: vi.fn(),
+  }),
+}));
+
 // Fase 1 / D-078: stub del diálogo de transferencia — su lógica se testea en
 // src/components/transfer/__test__/transfer-dialog.test.tsx.
 vi.mock("@/components/transfer/transfer-dialog", () => ({

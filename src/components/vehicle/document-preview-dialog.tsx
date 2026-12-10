@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Download, ExternalLink, FileText, Loader2, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import {
   Dialog,
   DialogDescription,

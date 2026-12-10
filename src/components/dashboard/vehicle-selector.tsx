@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Car, Check, ChevronDown } from "lucide-react";
 import { catalogLabel, yearsLabel } from "@/components/vehicle/vehicle-card";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/types/vehicle";
 
 interface VehicleSelectorProps {

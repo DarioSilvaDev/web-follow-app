@@ -53,15 +53,17 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TransferDialog } from "@/components/transfer/transfer-dialog";
+import { Can } from "@/components/auth/can";
 import { useAuth } from "@/hooks/use-auth";
 import { vehicleApi } from "@/lib/api";
-import { invalidateVehicleViews, vehicleKeys } from "@/lib/query-keys";
+import { invalidateVehicleViews, transferKeys, vehicleKeys } from "@/lib/query-keys";
+import { isVehicleOwner } from "@/lib/vehicle-ownership";
+import { PERMISSIONS } from "@/constants/permissions";
 import {
   resolveTransferErrorMessage,
   type TransferAction,
 } from "@/lib/transfer-errors";
 import type {
-  Vehicle,
   VehicleTransferListItem,
   VehicleTransferStatus,
   VehicleTransferUser,
@@ -137,16 +139,6 @@ function formatDateTime(value: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-/** Mismo mecanismo que listado/detalle (D-039 / RF-1): owner = ownership activa. */
-function isVehicleOwner(vehicle: Vehicle, userId: string | undefined): boolean {
-  if (!userId) return false;
-  return (
-    vehicle.ownerships?.some(
-      (o) => o.userId === userId && o.type === "owner" && !o.endsAt,
-    ) ?? false
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -465,14 +457,14 @@ export default function TransferenciasPage() {
   // Listas (D-078). staleTime: al switchear pestañas el tab no montado se
   // desmonta (keepMounted=false); el cache evita refetchs innecesarios.
   const incomingQuery = useQuery({
-    queryKey: ["transfers", "incoming"],
+    queryKey: transferKeys.incoming(),
     queryFn: () => vehicleApi.listIncomingTransfers(),
     retry: false,
     staleTime: 30_000,
   });
 
   const outgoingQuery = useQuery({
-    queryKey: ["transfers", "outgoing"],
+    queryKey: transferKeys.outgoing(),
     queryFn: () => vehicleApi.listOutgoingTransfers(),
     retry: false,
     staleTime: 30_000,
@@ -501,7 +493,7 @@ export default function TransferenciasPage() {
       // contraparte ve el cambio) y todas las vistas del conjunto de vehículos
       // (post-aceptación el vehículo aparece en "Mis vehículos" de inmediato;
       // el prefijo `["vehicles"]` cubre también la query de candidatos).
-      queryClient.invalidateQueries({ queryKey: ["transfers"] });
+      queryClient.invalidateQueries({ queryKey: transferKeys.all });
       invalidateVehicleViews(queryClient);
       setSuccessBanner(ACTION_SUCCESS_MESSAGE[variables.action]);
       setConfirming(null);
@@ -513,7 +505,7 @@ export default function TransferenciasPage() {
       });
       setConfirming(null);
       // Estado desactualizado (expiró / ya no está pendiente) → refetch.
-      queryClient.invalidateQueries({ queryKey: ["transfers"] });
+      queryClient.invalidateQueries({ queryKey: transferKeys.all });
     },
   });
 
@@ -541,10 +533,12 @@ export default function TransferenciasPage() {
             <ScanLine className="h-3.5 w-3.5" />
             Escanear QR
           </Link>
-          <Button onClick={() => setTransferOpen(true)}>
-            <Send className="h-3.5 w-3.5" />
-            Transferir vehículo
-          </Button>
+          <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
+            <Button onClick={() => setTransferOpen(true)}>
+              <Send className="h-3.5 w-3.5" />
+              Transferir vehículo
+            </Button>
+          </Can>
         </div>
       </div>
 
@@ -589,13 +583,15 @@ export default function TransferenciasPage() {
             emptyTitle="Sin transferencias enviadas"
             emptyDescription="Cuando transfieras un vehículo, vas a poder seguir el estado desde acá."
             emptyAction={
-              <Button
-                variant="outline"
-                onClick={() => setTransferOpen(true)}
-              >
-                <Send className="h-3.5 w-3.5" />
-                Transferir vehículo
-              </Button>
+              <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
+                <Button
+                  variant="outline"
+                  onClick={() => setTransferOpen(true)}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Transferir vehículo
+                </Button>
+              </Can>
             }
             busyId={actionMutation.isPending ? confirming?.transfer.id : null}
             itemError={itemError}
