@@ -28,6 +28,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Info } from "lucide-react";
 import { adminApi } from "@/lib/api";
+import { adminEntityKeys } from "@/lib/query-keys";
 import { resolveListEntityMembersError } from "@/lib/admin-errors";
 import { formatAdminDate } from "@/lib/admin-status";
 import { Callout } from "@/components/ui/callout";
@@ -64,7 +65,7 @@ export function EntityMembersAdminSection({
   const [reactivationNotice, setReactivationNotice] = useState(false);
 
   const membersQuery = useQuery({
-    queryKey: ["admin-entity-members", entityType, entityId],
+    queryKey: adminEntityKeys(entityType, entityId).members(),
     queryFn: () =>
       entityType === "workshop"
         ? adminApi.listWorkshopMembers(entityId)

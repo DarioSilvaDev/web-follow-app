@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 /**
  * Detalle admin de taller — /admin/workshops/[id] (D-106, espejo de
@@ -44,31 +44,17 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { adminApi, isHTTPError } from "@/lib/api";
+import { adminApi } from "@/lib/api";
+import { adminWorkshopKeys } from "@/lib/query-keys";
+import { errorStatus } from "@/lib/api-error";
 import { useAuth } from "@/hooks/use-auth";
 import { can } from "@/lib/admin-access";
+import { formatAdminDate } from "@/lib/admin-status";
 import {
   resolveAdminWorkshopDetailError,
   resolveResendWorkshopInvitationError,
   resolveUpdateWorkshopStatusError,
 } from "@/lib/admin-errors";
-
-function errorStatus(error: unknown): number | undefined {
-  return isHTTPError(error)
-    ? error.response.status
-    : (error as { status?: number })?.status;
-}
-
-function formatDate(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("es-AR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
 
 export default function AdminWorkshopDetailPage() {
   const params = useParams<{ id: string }>();
@@ -78,7 +64,7 @@ export default function AdminWorkshopDetailPage() {
   const [banner, setBanner] = useState<string | null>(null);
 
   const workshopQuery = useQuery({
-    queryKey: ["admin-workshop", workshopId],
+    queryKey: adminWorkshopKeys.detail(workshopId),
     queryFn: () => adminApi.getWorkshop(workshopId ?? ""),
     enabled: Boolean(workshopId),
     retry: false,
@@ -88,9 +74,9 @@ export default function AdminWorkshopDetailPage() {
     mutationFn: () => adminApi.resendWorkshopInvitation(workshopId ?? ""),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["admin-workshop", workshopId],
+        queryKey: adminWorkshopKeys.detail(workshopId),
       });
-      queryClient.invalidateQueries({ queryKey: ["admin-workshops"] });
+      queryClient.invalidateQueries({ queryKey: adminWorkshopKeys.all });
       setBanner("Invitación reenviada al dueño.");
     },
     onError: (error) => {
@@ -103,9 +89,9 @@ export default function AdminWorkshopDetailPage() {
       adminApi.updateWorkshopStatus(workshopId ?? "", { isActive }),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["admin-workshop", workshopId],
+        queryKey: adminWorkshopKeys.detail(workshopId),
       });
-      queryClient.invalidateQueries({ queryKey: ["admin-workshops"] });
+      queryClient.invalidateQueries({ queryKey: adminWorkshopKeys.all });
       setBanner("Estado del taller actualizado.");
     },
     onError: (error) => {
@@ -209,7 +195,7 @@ export default function AdminWorkshopDetailPage() {
             <CardTitle className="text-xl">{workshop.name}</CardTitle>
             <CardDescription className="mt-1.5">
               {workshop.taxId ? <>CUIT {workshop.taxId}</> : "Sin CUIT"} · Alta{" "}
-              {formatDate(workshop.createdAt)}
+              {formatAdminDate(workshop.createdAt)}
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -361,6 +347,23 @@ export default function AdminWorkshopDetailPage() {
         canManage={can(sessionUser, "admin.workshops.members")}
         fallbackMembers={workshop.members}
       />
+
+      {can(sessionUser, "admin.workshops.roles") && (
+        <Card>
+          <CardHeader className="flex items-start justify-between gap-4">
+            <CardTitle className="text-base">Roles del taller</CardTitle>
+          </CardHeader>
+          <CardContent className="py-3">
+            <Link
+              href={`/admin/workshops/${workshop.id}/roles`}
+              className="flex items-center gap-2"
+            >
+              <Store className="h-4 w-4 shrink-0" />
+              <span className="text-sm font-medium">Gestionar roles y permisos</span>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       {workshop.branches.length > 0 && (
         <Card>

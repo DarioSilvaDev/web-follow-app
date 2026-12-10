@@ -573,7 +573,8 @@ export interface AdminMemberItem {
 /**
  * Rol de entidad expuesto por `GET /admin/{workshops|dealerships}/:id/roles`.
  * Payload crudo del backend (workshopRole/dealershipRole con `permissions`
- * embebidos); la UI solo consume id/code/name/description/priority.
+ * embebidos como filas puente RolePermission); la UI consume
+ * id/code/name/description/priority y deriva los códigos de permiso.
  */
 export interface AdminEntityRoleItem {
   id: string;
@@ -582,6 +583,8 @@ export interface AdminEntityRoleItem {
   description?: string | null;
   isSystem?: boolean;
   priority?: number;
+  /** Filas puente RolePermission con el permiso anidado. */
+  permissions?: Array<{ permission?: { code: string } | null }>;
 }
 
 /** `POST /admin/users/:id/impersonate` — 200 `{ user }` (setea cookie httpOnly). */

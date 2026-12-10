@@ -40,9 +40,10 @@ import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { useDebounce } from "@/hooks/use-debounce";
 import { adminApi } from "@/lib/api";
+import { adminUserKeys } from "@/lib/query-keys";
 import { resolveAdminUsersListError } from "@/lib/admin-errors";
 import { can } from "@/lib/admin-access";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type {
   AdminUserMembershipFilter,
   AdminUserPlatformRoleFilter,
@@ -92,14 +93,13 @@ export default function AdminUsersPage() {
     debouncedSearch.trim().length >= 2 ? debouncedSearch.trim() : undefined;
 
   const usersQuery = useQuery({
-    queryKey: [
-      "admin-users",
+    queryKey: adminUserKeys.list(
       page,
       statusFilter,
       roleFilter,
       membershipFilter,
       effectiveQuery,
-    ],
+    ),
     queryFn: () =>
       adminApi.listUsers({
         page,

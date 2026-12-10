@@ -24,6 +24,7 @@ import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminApi } from "@/lib/api";
+import { adminDealershipKeys } from "@/lib/query-keys";
 import { resolveCreateAdminDealershipError } from "@/lib/admin-errors";
 
 const createAdminDealershipSchema = z.object({
@@ -81,7 +82,7 @@ export function CreateAdminDealershipForm() {
         taxId: values.taxId?.trim() || undefined,
         ownerEmail: values.ownerEmail,
       });
-      queryClient.invalidateQueries({ queryKey: ["admin-dealerships"] });
+      queryClient.invalidateQueries({ queryKey: adminDealershipKeys.all });
       setSuccessBanner(
         "Concesionaria creada. Se envió una invitación al dueño.",
       );

@@ -24,6 +24,7 @@ import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminApi } from "@/lib/api";
+import { adminWorkshopKeys } from "@/lib/query-keys";
 import { resolveCreateAdminWorkshopError } from "@/lib/admin-errors";
 
 const createAdminWorkshopSchema = z.object({
@@ -81,7 +82,7 @@ export function CreateAdminWorkshopForm() {
         taxId: values.taxId?.trim() || undefined,
         ownerEmail: values.ownerEmail,
       });
-      queryClient.invalidateQueries({ queryKey: ["admin-workshops"] });
+      queryClient.invalidateQueries({ queryKey: adminWorkshopKeys.all });
       setSuccessBanner(
         "Taller creado. Se envió una invitación al dueño.",
       );

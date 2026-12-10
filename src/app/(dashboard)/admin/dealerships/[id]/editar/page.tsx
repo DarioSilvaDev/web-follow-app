@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/hooks/use-auth";
 import { adminApi, isHTTPError } from "@/lib/api";
+import { adminDealershipKeys } from "@/lib/query-keys";
 import { resolveAdminDealershipDetailError } from "@/lib/admin-errors";
 import { can } from "@/lib/admin-access";
 
@@ -42,7 +43,7 @@ export default function EditAdminDealershipPage() {
   const canEdit = can(user, "admin.dealerships.update");
 
   const dealershipQuery = useQuery({
-    queryKey: ["admin-dealership", dealershipId],
+    queryKey: adminDealershipKeys.detail(dealershipId),
     queryFn: () => adminApi.getDealership(dealershipId ?? ""),
     enabled: Boolean(dealershipId) && canEdit,
     retry: false,

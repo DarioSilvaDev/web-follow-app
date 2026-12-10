@@ -30,6 +30,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useAuth } from "@/hooks/use-auth";
 import { can } from "@/lib/admin-access";
+import { adminUserKeys } from "@/lib/query-keys";
 import { formatAdminDate } from "@/lib/admin-status";
 import type { AdminUserDealershipMembership } from "@/types/admin";
 
@@ -59,8 +60,8 @@ export function UserDealershipsSection({
   } | null>(null);
 
   const invalidateUser = () => {
-    queryClient.invalidateQueries({ queryKey: ["admin-user", userId] });
-    queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    queryClient.invalidateQueries({ queryKey: adminUserKeys.detail(userId) });
+    queryClient.invalidateQueries({ queryKey: adminUserKeys.all });
   };
 
   const handleAssigned = (result: AssignMemberResult) => {

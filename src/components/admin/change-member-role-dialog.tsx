@@ -27,6 +27,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { adminApi } from "@/lib/api";
+import { adminEntityKeys } from "@/lib/query-keys";
 import {
   resolveChangeMemberRoleError,
   resolveListEntityRolesError,
@@ -65,7 +66,7 @@ export function ChangeMemberRoleDialog({
   const entityNoun = ENTITY_LABEL[entityType];
 
   const rolesQuery = useQuery({
-    queryKey: ["admin-entity-roles", entityType, entityId],
+    queryKey: adminEntityKeys(entityType, entityId).roles(),
     queryFn: () =>
       entityType === "workshop"
         ? adminApi.listWorkshopRoles(entityId)
@@ -77,7 +78,7 @@ export function ChangeMemberRoleDialog({
 
   const invalidate = () => {
     queryClient.invalidateQueries({
-      queryKey: ["admin-entity-members", entityType, entityId],
+      queryKey: adminEntityKeys(entityType, entityId).members(),
     });
     // El consumidor invalida sus propias queries (["admin-user"], etc.)
     // en onChanged para no acoplar este diálogo a ellas.
