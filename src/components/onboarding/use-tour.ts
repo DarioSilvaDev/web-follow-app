@@ -3,7 +3,9 @@
 /**
  * use-tour — envoltura sobre Driver.js para tours de onboarding bajo demanda.
  *
- * - Import dinámico de `driver.js` (manipula el DOM; no se ejecuta en el server).
+ * - Carga diferida REAL: `driver.js` y su CSS se importan recién cuando el
+ *   usuario inicia el tour (`start()`), no al montar el hook. Así las páginas
+ *   que solo muestran el botón "Ver tutorial" no descargan la librería.
  * - Los pasos se resuelven contra selectores `data-tour` del DOM real.
  * - Destruye el driver al desmontar (evita popovers huérfanos y listeners sueltos).
  * - Respeta `prefers-reduced-motion` y Escape (Driver.js ya los cubre por defecto,
@@ -43,11 +45,14 @@ interface UseTourProps {
 
 export function useTour({ steps, onComplete, initialStep = 0 }: UseTourProps) {
   const driverRef = useRef<DriverInstance | null>(null);
+  /** Carga en curso/completada del chunk de driver.js (evita imports duplicados). */
+  const driverLoadRef = useRef<Promise<DriverInstance | null> | null>(null);
+  /** Evita disparar dos cargas mientras el chunk está en vuelo. */
+  const loadingRef = useRef(false);
   const [isActive, setIsActive] = useState(false);
   const [currentStep, setCurrentStep] = useState(initialStep);
   const onCompleteRef = useRef(onComplete);
   const completedRef = useRef(false);
-  const pendingStartRef = useRef(false);
   const stepsRef = useRef(steps);
 
   // Mantener stepsRef actualizado.
@@ -73,16 +78,13 @@ export function useTour({ steps, onComplete, initialStep = 0 }: UseTourProps) {
     setCurrentStep(initialStep);
   }, [initialStep]);
 
-  const startInternal = useCallback(() => {
-    if (!driverRef.current) return;
+  const startInternal = useCallback((instance: DriverInstance) => {
     // Resetear el flag de completado al iniciar un nuevo tour.
     completedRef.current = false;
 
-    const currentSteps = stepsRef.current;
-
     // Filtra pasos opcionales cuyo target no existe en el DOM (evita que
     // Driver.js falle al intentar resaltar un elemento ausente en este rol).
-    const availableSteps = currentSteps.filter((s) => {
+    const availableSteps = stepsRef.current.filter((s) => {
       if (!s.optional) return true;
       return Boolean(document.querySelector(s.target));
     });
@@ -109,19 +111,26 @@ export function useTour({ steps, onComplete, initialStep = 0 }: UseTourProps) {
       },
     }));
 
-    driverRef.current.setSteps(driverSteps);
-    driverRef.current.drive();
+    instance.setSteps(driverSteps);
+    instance.drive();
     setIsActive(true);
     setCurrentStep(0);
   }, []);
 
-  // Carga Driver.js de forma dinámica solo en el client.
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      if (!mounted) return;
+  /**
+   * Carga driver.js + su CSS una sola vez, solo cuando hace falta.
+   * El CSS viaja con el chunk del tour: no se descarga al navegar el shell.
+   */
+  const ensureDriver = useCallback((): Promise<DriverInstance | null> => {
+    if (driverRef.current) return Promise.resolve(driverRef.current);
+    if (driverLoadRef.current) return driverLoadRef.current;
+
+    driverLoadRef.current = (async () => {
       try {
-        const mod = await import("driver.js");
+        const [mod] = await Promise.all([
+          import("driver.js"),
+          import("driver.js/dist/driver.css"),
+        ]);
         const driverFactory =
           (mod as { driver?: unknown }).driver ??
           (mod as { default?: unknown }).default;
@@ -130,10 +139,10 @@ export function useTour({ steps, onComplete, initialStep = 0 }: UseTourProps) {
             "use-tour: driver.js no exportó 'driver' ni un default",
             Object.keys(mod ?? {}),
           );
-          return;
+          return null;
         }
         // driver() es la factory; la llamamos para obtener la instancia.
-        // Pasamos onDestroyStarted para detectar cuando el tour termina o se cierra.
+        // onDestroyed detecta cuando el tour termina o se cierra.
         const instance = (driverFactory as (config?: unknown) => DriverInstance)({
           onDestroyed: () => {
             if (!completedRef.current) {
@@ -143,31 +152,36 @@ export function useTour({ steps, onComplete, initialStep = 0 }: UseTourProps) {
           },
         });
         if (!instance || typeof instance.setSteps !== "function") {
-          console.warn("use-tour: la instancia de driver.js no tiene setSteps", Object.keys(instance ?? {}));
-          return;
+          console.warn(
+            "use-tour: la instancia de driver.js no tiene setSteps",
+            Object.keys(instance ?? {}),
+          );
+          return null;
         }
-        if (mounted) {
-          driverRef.current = instance;
-          // Si había un start pendiente, ejecutarlo ahora.
-          if (pendingStartRef.current) {
-            pendingStartRef.current = false;
-            // Llamar a start en el siguiente tick para asegurar que el estado se actualizó.
-            setTimeout(() => {
-              if (driverRef.current) {
-                startInternal();
-              }
-            }, 0);
-          }
-        }
+        driverRef.current = instance;
+        return instance;
       } catch (err) {
         console.warn("use-tour: error al cargar driver.js", err);
+        return null;
       }
     })();
+
+    // Si la carga falló, permitir reintentar en el próximo start().
+    void driverLoadRef.current.then((instance) => {
+      if (!instance) driverLoadRef.current = null;
+    });
+
+    return driverLoadRef.current;
+  }, []);
+
+  // Cleanup al desmontar: destruye el driver y descarta la carga pendiente.
+  useEffect(() => {
     return () => {
-      mounted = false;
       destroy();
+      driverLoadRef.current = null;
+      loadingRef.current = false;
     };
-  }, [destroy, startInternal]);
+  }, [destroy]);
 
   // Si los pasos cambian y el tour está activo, reiniciamos para evitar pasos huérfanos.
   useEffect(() => {
@@ -177,13 +191,17 @@ export function useTour({ steps, onComplete, initialStep = 0 }: UseTourProps) {
   }, [steps.length, isActive, destroy]);
 
   const start = useCallback(() => {
-    if (!driverRef.current) {
-      // Encolar el start para cuando el driver se cargue.
-      pendingStartRef.current = true;
+    if (driverRef.current) {
+      startInternal(driverRef.current);
       return;
     }
-    startInternal();
-  }, [startInternal]);
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    void ensureDriver().then((instance) => {
+      loadingRef.current = false;
+      if (instance) startInternal(instance);
+    });
+  }, [ensureDriver, startInternal]);
 
   const next = useCallback(() => {
     if (!driverRef.current) return;
@@ -197,7 +215,7 @@ export function useTour({ steps, onComplete, initialStep = 0 }: UseTourProps) {
 
   const close = useCallback(() => {
     if (driverRef.current) {
-      // destroy() dispara onDestroyStarted → onComplete se llama desde ahí.
+      // destroy() dispara onDestroyed → onComplete se llama desde ahí.
       destroy();
     } else if (!completedRef.current) {
       // El driver ya fue destruido (ej: al llegar al último paso).

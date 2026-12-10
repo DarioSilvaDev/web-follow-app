@@ -21,6 +21,8 @@ const protectedRoutes = [
   "/atenciones",
   "/transferencias",
   "/dealerships",
+  "/reclamos",
+  "/workshops",
   "/escaneo",
   "/admin",
 ];

@@ -57,9 +57,153 @@ export const vehicleKeys = {
   dealershipExhibition: (dealershipId: string) =>
     [...vehicleKeys.all, "dealership", dealershipId] as const,
 
+  /** Prefijo de la entidad individual (matchea detail y sus sub-claves). */
+  detailAll: () => ["vehicle"] as const,
+
   /** Entidad individual (`/vehicles/:id`), namespace singular independiente. */
   detail: (vehicleId: string) => ["vehicle", vehicleId] as const,
+
+  /** Sub-claves de la ficha individual (misma entidad, vistas distintas). */
+  history: (vehicleId: string) =>
+    [...vehicleKeys.detail(vehicleId), "history"] as const,
+  photos: (vehicleId: string) =>
+    [...vehicleKeys.detail(vehicleId), "photos"] as const,
+  documents: (vehicleId: string) =>
+    [...vehicleKeys.detail(vehicleId), "documents"] as const,
 } as const;
+
+/** Catálogo de vehículos (cascada marca → modelo, D-038). */
+export const vehicleCatalogKeys = {
+  brands: () => ["vehicle-brands"] as const,
+  models: (brandId: string) => ["vehicle-models", brandId] as const,
+  documentTypes: () => ["vehicle-document-types"] as const,
+} as const;
+
+/**
+ * Query keys del workspace admin — Permisos de plataforma.
+ *
+ * Respuesta de `/api/admin/permissions` es un array directo (sin { data, meta });
+ * no hay paginación server-side, el listado se pagina en el cliente.
+ */
+export const permissionKeys = {
+  /** Prefijo raíz: invalida todos los listados/detalles de permisos. */
+  all: ["permissions"] as const,
+
+  /** Prefijo de listados. */
+  lists: () => [...permissionKeys.all, "list"] as const,
+
+  /**
+   * Listado filtrado por módulo.
+   * `["permissions","list",module]` — `module` vacío ⇒ todos los módulos.
+   */
+  list: (module?: string) =>
+    [...permissionKeys.lists(), module ?? ""] as const,
+
+  /** Permiso individual (`/admin/permissions/:id`). */
+  detail: (permissionId: string) =>
+    [...permissionKeys.all, "detail", permissionId] as const,
+} as const;
+
+/**
+ * Superficie que consume los roles de un taller. El MISMO taller expone dos
+ * DTOs incompatibles según el contexto:
+ * - "admin":  GET /admin/workshops/:id/roles → TenantRole[]  (permissionCodes)
+ * - "member": GET /workshops/:id/roles       → WorkshopRole[] (permissions)
+ */
+export type WorkshopRoleScope = "admin" | "member";
+
+/**
+ * Query keys del recurso "roles de taller", separadas por `scope`.
+ *
+ * El scope es parte de la clave a propósito: si admin y miembro comparten
+ * ["workshop-roles", id, "list"], TanStack Query (que cachea por key, no por
+ * queryFn) entrega el DTO de una superficie a la otra y el consumidor crashea
+ * al leer `permissionCodes`/`permissions`.
+ *
+ * `all` es el prefijo raíz compartido: invalidarlo refresca ambas superficies
+ * (un cambio de rol impacta al CRUD admin y a la vista miembro).
+ */
+export function workshopRoleKeys(
+  workshopId: string,
+  scope: WorkshopRoleScope,
+) {
+  const all = ["workshop-roles", workshopId] as const;
+  const scoped = [...all, scope] as const;
+  return {
+    /** Prefijo raíz (ambas superficies): invalida todos los roles del taller. */
+    all,
+
+    /** Listado de la superficie: ["workshop-roles", id, scope, "list"]. */
+    list: () => [...scoped, "list"] as const,
+
+    /** Rol individual de la superficie. */
+    detail: (roleId: string) => [...scoped, "detail", roleId] as const,
+  } as const;
+}
+
+/**
+ * Query keys del contexto MIEMBRO del taller (detalle `/workshops/[id]`).
+ * Namespaces jerárquicos por taller para invalidar todo de una:
+ * `["workshop-members", workshopId]` y `["workshop-invitations", workshopId]`.
+ *
+ * El listado de roles del miembro usa `workshopRoleKeys(workshopId, "member")`;
+ * el CRUD admin usa el scope "admin". Mismo prefijo raíz (una invalidación
+ * cubre ambas superficies), claves distintas (no se mezclan los DTOs).
+ */
+export function workshopMemberKeys(workshopId: string) {
+  return {
+    /** Prefijo raíz: invalida todos los listados de miembros del taller. */
+    all: ["workshop-members", workshopId] as const,
+
+    /** Listado de miembros: ["workshop-members", workshopId, "list"]. */
+    list: () => [...workshopMemberKeys(workshopId).all, "list"] as const,
+  } as const;
+}
+
+/** Query keys de invitaciones del taller (mismo criterio que members). */
+export function workshopInvitationKeys(workshopId: string) {
+  return {
+    /** Prefijo raíz: invalida todos los listados de invitaciones. */
+    all: ["workshop-invitations", workshopId] as const,
+
+    /** Listado de invitaciones: ["workshop-invitations", workshopId, "list"]. */
+    list: () => [...workshopInvitationKeys(workshopId).all, "list"] as const,
+  } as const;
+}
+
+/**
+ * Query keys del catálogo de permisos asignables a roles del taller
+ * (`GET /workshops/:id/permissions`). Namespace por taller.
+ */
+export function workshopAssignablePermissionKeys(workshopId: string) {
+  return {
+    /** Prefijo raíz: invalida el catálogo del taller. */
+    all: ["workshop-assignable-permissions", workshopId] as const,
+
+    /** Catálogo: ["workshop-assignable-permissions", workshopId, "list"]. */
+    list: () =>
+      [...workshopAssignablePermissionKeys(workshopId).all, "list"] as const,
+  } as const;
+}
+
+/**
+ * Query keys del workspace admin — Roles de concesionaria.
+ * Namespace jerárquico bajo ["dealership-roles", dealershipId].
+ */
+export function dealershipRoleKeys(dealershipId: string) {
+  return {
+    /** Prefijo raíz: invalida todos los roles de la concesionaria. */
+    all: ["dealership-roles", dealershipId] as const,
+
+    /** Listado de roles de la concesionaria. */
+    list: () =>
+      [...dealershipRoleKeys(dealershipId).all, "list"] as const,
+
+    /** Rol individual de la concesionaria. */
+    detail: (roleId: string) =>
+      [...dealershipRoleKeys(dealershipId).all, "detail", roleId] as const,
+  } as const;
+}
 
 /**
  * Invalida TODAS las vistas del conjunto de vehículos (lista, dashboard,
@@ -72,4 +216,154 @@ export const vehicleKeys = {
  */
 export function invalidateVehicleViews(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: vehicleKeys.all });
+}
+
+// ---------------------------------------------------------------------------
+// Talleres y concesionarias (contexto miembro)
+// ---------------------------------------------------------------------------
+
+/** Query keys del detalle y secciones del taller (`/workshops/:id`). */
+export const workshopKeys = {
+  /** Detalle (`GET /workshops/:id`); cache compartida con readiness y check-in. */
+  detail: (workshopId: string | null) => ["workshop", workshopId] as const,
+  /** Talleres del usuario (`/workshops`). */
+  mine: () => ["workshops-mine"] as const,
+  /** Búsqueda de talleres en el alta de servicio. */
+  search: (q: string) => ["workshops-search", q] as const,
+  /** Catálogo de talleres: sugerencias del buscador. */
+  catalogSuggestions: () => ["workshops-catalog", "suggestions"] as const,
+  /** Catálogo de talleres: hoja de selección. */
+  catalogSheet: (q: string) =>
+    ["workshops-catalog", "sheet", q] as const,
+  /** Últimas atenciones del taller (overview). */
+  overviewEpisodes: (workshopId: string) =>
+    ["workshop-overview-episodes", workshopId] as const,
+  /** Últimas verificaciones del taller (overview). */
+  overviewVerifications: (workshopId: string) =>
+    ["workshop-overview-verifications", workshopId] as const,
+  /** Especialidades del taller. */
+  specialties: (workshopId: string) =>
+    ["workshop-specialties", workshopId] as const,
+  /** Catálogo global de especialidades. */
+  specialtyCatalog: () => ["specialty-catalog"] as const,
+} as const;
+
+/** Query keys del detalle y secciones de la concesionaria (`/dealerships/:id`). */
+export const dealershipKeys = {
+  detail: (dealershipId: string) => ["dealership", dealershipId] as const,
+  /** Concesionarias del usuario (`/dealerships`). */
+  mine: () => ["dealerships-mine"] as const,
+  /** Miembros de la concesionaria. */
+  members: (dealershipId: string) =>
+    ["dealership-members", dealershipId] as const,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Atenciones (care episodes)
+// ---------------------------------------------------------------------------
+
+/**
+ * Query keys de atenciones. `all` y `listAll` son prefijos de invalidación:
+ * matchean el detalle/listado con cualquier parámetro.
+ */
+export const careEpisodeKeys = {
+  /** Prefijo de los detalles: matchea `["care-episode", id]`. */
+  all: ["care-episode"] as const,
+  detail: (careEpisodeId: string) =>
+    ["care-episode", careEpisodeId] as const,
+  /** Prefijo del listado paginado (cualquier taller/página/query). */
+  listAll: () => ["care-episode-list"] as const,
+  /** Listado (`/atenciones`): taller puede ser null (contexto PERSONAL). */
+  list: (workshopId: string | null, page: number, q: string) =>
+    ["care-episode-list", workshopId, page, q] as const,
+  /** Prefijo del listado de un taller (invalidación dirigida). */
+  listForWorkshop: (workshopId: string | null) =>
+    ["care-episode-list", workshopId] as const,
+  /** Prefijo de verificaciones (invalidación global). */
+  verificationsAll: () => ["care-episode-verifications"] as const,
+  verifications: (workshopId: string | null) =>
+    ["care-episode-verifications", workshopId] as const,
+  /** Prefijo de tipos de atención (invalidación global). */
+  serviceTypesAll: () => ["care-episode-service-types"] as const,
+  serviceTypes: (workshopId: string | null) =>
+    ["care-episode-service-types", workshopId] as const,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Reclamos de vehículo y transferencias
+// ---------------------------------------------------------------------------
+
+export const vehicleClaimKeys = {
+  /** Prefijo de listados y detalles. */
+  all: ["vehicle-claims"] as const,
+  list: (workshopId: string | null) =>
+    ["vehicle-claims", "list", workshopId] as const,
+  detail: (claimId: string | null) =>
+    ["vehicle-claims", "detail", claimId] as const,
+} as const;
+
+export const transferKeys = {
+  all: ["transfers"] as const,
+  incoming: () => ["transfers", "incoming"] as const,
+  outgoing: () => ["transfers", "outgoing"] as const,
+} as const;
+
+/** Query keys del perfil propio. */
+export const profileKeys = {
+  alias: () => ["my-alias"] as const,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Workspace admin
+// ---------------------------------------------------------------------------
+
+export const adminUserKeys = {
+  all: ["admin-users"] as const,
+  /** Listado con todos los filtros (q puede ser undefined y ES parte de la key). */
+  list: (
+    page: number,
+    statusFilter: string,
+    roleFilter: string,
+    membershipFilter: string,
+    q: string | undefined,
+  ) => ["admin-users", page, statusFilter, roleFilter, membershipFilter, q] as const,
+  detail: (userId: string) => ["admin-user", userId] as const,
+  /** Catálogo de roles asignables del admin. */
+  roles: () => ["admin-roles"] as const,
+} as const;
+
+export const adminWorkshopKeys = {
+  all: ["admin-workshops"] as const,
+  list: (page: number, statusFilter: string) =>
+    ["admin-workshops", page, statusFilter] as const,
+  detail: (workshopId: string) =>
+    ["admin-workshop", workshopId] as const,
+} as const;
+
+export const adminDealershipKeys = {
+  all: ["admin-dealerships"] as const,
+  list: (page: number, statusFilter: string) =>
+    ["admin-dealerships", page, statusFilter] as const,
+  detail: (dealershipId: string) =>
+    ["admin-dealership", dealershipId] as const,
+} as const;
+
+/**
+ * Query keys de miembros/roles de una entidad del admin
+ * (`entityType` = "workshop" | "dealership").
+ */
+export function adminEntityKeys(
+  entityType: string,
+  entityId: string | null,
+) {
+  return {
+    members: () =>
+      ["admin-entity-members", entityType, entityId] as const,
+    roles: () => ["admin-entity-roles", entityType, entityId] as const,
+  } as const;
+}
+
+/** Query key de la búsqueda de entidades para asignar membresías. */
+export function adminEntitySearchKey(entityType: string, q: string) {
+  return ["admin-entity-search", entityType, q] as const;
 }

@@ -3,7 +3,7 @@
 **Componente:** `src/components/workshop/workshop-profile-form.tsx`
 **Prototipo interactivo:** `docs/prototypes/workshop-profile-form-redesign.html`
 **Elaborado:** UX/UI (`ux-ui-hcdv`) en conjunto con Frontend Tech Lead (`frontend-tech-lead`).
-**Estado:** etapas 0-2 **implementadas** (ver §6). Etapas 3-4 y los escalados de §5 quedan pendientes de decisión.
+**Estado:** etapas 0-2 **implementadas** (ver §6) y **modo solo lectura** aplicado para roles sin `workshop.update` (ver §4b). Etapas 3-4 y los escalados de §5 quedan pendientes de decisión.
 
 ---
 
@@ -55,6 +55,18 @@ El analysis técnico (`frontend-tech-lead`) confirmó duplicación real y propus
 
 Ganancia: el mismo esquema y el mismo `FormField` sirven para el perfil del taller, sucursales y futuros formularios de entidad, sin acoplar DTOs distintos.
 
+## 4b. Modo solo lectura para roles sin `workshop.update` (PROD-003 / FR-004)
+
+**Requerimiento:** el rol mecánico no debe poder modificar los datos del taller; sí debe poder verlos.
+
+**Dónde está la autoridad:** el backend ya aplica `WorkshopGuard` + `PermissionsGuard` + `@Permissions('workshop.update')` en `PATCH /workshops/:id` y el seed no da ese permiso a `mechanic`. `/auth/me` ya expone `workshopMemberships[].role.permissions` (**SEC-003**, implementada). `BE-004` es auditoría de cambios, no exposición de permisos: el comment anterior del componente estaba desactualizado y se corrigió.
+
+**Gate implementado:** `canInWorkshop(user, workshop.id, 'workshop.update')` de `src/lib/admin-access.ts`, espejo de `workshop-specialties-section.tsx`. Nunca `role.code === 'mechanic'`: eso sería autorización heurística (roles custom por taller, super_admin, múltiples membresías). `readOnly = !canInWorkshop(...) || accessDenied`.
+
+**UX en modo lectura:** las 3 secciones y los 7 valores siguen visibles; controles con `readOnly` (no `disabled`, para no sacarlos del foco ni de los lectores de pantalla); badge «Solo lectura»; `Callout info` con ayuda; Guardar deshabilitado y enlazado por `aria-describedby`; sin `TourLauncher` de «Completar perfil». Ante un 403 real se conserva el banner de error mapeado por `resolveUpdateWorkshopError` — se eliminó el `early return` que antes ocultaba todo el formulario.
+
+**Escalados:** invalidación inmediata de la cache de permisos del backend; `code` tipado en el 403 para distinguir「sin membresía」de「sin permiso」; auditoría de intentos no autorizados (BE-004 + Security). Ocultar la pestaña Datos al mecánico contradice PROD-003 → requeriría decisión de PM.
+
 ## 5. Fuera de alcance / escalado (decisiones que no son de UX ni de frontend)
 
 | Ítem | Estado | Destinatario |
@@ -76,7 +88,7 @@ Cada etapa cierra con `npx tsc --noEmit` + `npm test` + `npm run build`. No mezc
 - **Etapa 3 — máscaras — pendiente:** `formatCuitProgressive` (util pura + tests). Teléfono, solo tras decisión de PM.
 - **Etapa 4 — descarte — pendiente:** «Cancelar/Descartar» + `Dialog`; `beforeunload`. Navegación interna, solo tras verificación técnica.
 
-**Verificación de las etapas 0-2:** `tsc --noEmit` ✅ · ESLint sin warnings ✅ · suite completa 878/878 tests ✅ · `next build` ✅. El payload de `PATCH /workshops/:id` quedó intacto (7 campos, `taxId` con guiones, vacíos → `null`).
+**Verificación:** `tsc --noEmit` ✅ · ESLint sin warnings ✅ · `next build` ✅ · suite completa 921/922 tests ✅ (un timeout por carga en `verifications-page.test.tsx`, que pasa 16/16 aislado y no toca estos archivos). El payload de `PATCH /workshops/:id` quedó intacto (7 campos, `taxId` con guiones, vacíos → `null`). Incluye 5 tests nuevos de permisos: mecánico en lectura, permiso en otra membresía, super_admin, sesión cacheada y 403 real sin ocultar datos.
 
 ## 7. Criterios de aceptación para dar por done
 
@@ -84,7 +96,9 @@ Cada etapa cierra con `npx tsc --noEmit` + `npm test` + `npm run build`. No mezc
 - [ ] Solo Nombre marca obligatorio; el resto muestra «Opcional».
 - [ ] El CUIT muestra su ayuda y el error aparece al blur, nunca al escribir.
 - [ ] El contador de descripción actualiza y avisa desde 180/200.
-- [ ] Guardar está deshabilitado al abrir y tras guardar; se habilita al editar.
-- [ ] «Descartar cambios» pide confirmación y restaura valores.
+- [ ] Guardar está deshabilitado al abrir y tras guardar; se habilita al editar **solo con `workshop.update`**.
+- [ ] Sin ese permiso: datos visibles, `readOnly` en los 7 controles, badge y ayuda; `updateWorkshop` no se llama.
+- [ ] Un 403 real conserva los datos y el copy mapeado (no early return).
+- [ ] «Descartar cambios» pide confirmación y restaura valores (etapa 4, pendiente).
 - [ ] Errores y hints enlazados por `aria-describedby`; `aria-invalid` correcto.
 - [ ] Tests nuevos pasan; contrato `PATCH /workshops/:id` intacto.

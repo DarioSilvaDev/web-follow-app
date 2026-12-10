@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 interface OnboardingTourContextValue {
   /** Si el tour debe estar visible (forzado por "Repetir tour" o auto-start). */
@@ -24,10 +24,13 @@ export function OnboardingTourProvider({
   const showTour = useCallback(() => setIsTourVisible(true), []);
   const hideTour = useCallback(() => setIsTourVisible(false), []);
 
+  const value = useMemo(
+    () => ({ isTourVisible, showTour, hideTour }),
+    [isTourVisible, showTour, hideTour],
+  );
+
   return (
-    <OnboardingTourContext.Provider
-      value={{ isTourVisible, showTour, hideTour }}
-    >
+    <OnboardingTourContext.Provider value={value}>
       {children}
     </OnboardingTourContext.Provider>
   );
