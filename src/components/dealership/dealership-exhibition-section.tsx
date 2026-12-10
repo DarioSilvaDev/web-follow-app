@@ -21,6 +21,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, ImageIcon, Plus, RotateCcw, Store } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -33,8 +34,27 @@ import {
 } from "@/components/ui/dialog";
 import { dealershipApi } from "@/lib/api";
 import { invalidateVehicleViews, vehicleKeys } from "@/lib/query-keys";
-import { QrTransferPanel } from "@/components/transfer/qr-transfer-panel";
 import type { DealershipExhibitionVehicle } from "@/types/dealership";
+
+// Panel QR diferido: solo se descarga cuando la concesionaria abre
+// Vender/Devolver, no al listar la exhibición.
+const QrTransferPanel = dynamic(
+  () =>
+    import("@/components/transfer/qr-transfer-panel").then(
+      (mod) => mod.QrTransferPanel,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <p
+        className="py-6 text-center text-sm text-muted-foreground"
+        role="status"
+      >
+        Cargando panel QR…
+      </p>
+    ),
+  },
+);
 
 interface DealershipExhibitionSectionProps {
   dealershipId: string;

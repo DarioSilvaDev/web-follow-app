@@ -20,11 +20,13 @@
  * NUNCA es security boundary: el backend sigue siendo la frontera real.
  */
 
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useActiveContext } from "@/hooks/use-active-context";
 import { useAuth } from "@/hooks/use-auth";
 import { canInWorkshop } from "@/lib/admin-access";
 import { workshopApi } from "@/lib/api";
+import { workshopKeys } from "@/lib/query-keys";
 
 export type WorkshopBranchReadinessStatus =
   | "personal"
@@ -61,7 +63,7 @@ export function useWorkshopBranchReadiness(): WorkshopBranchReadiness {
   );
 
   const workshopQuery = useQuery({
-    queryKey: ["workshop", workshopId],
+    queryKey: workshopKeys.detail(workshopId),
     queryFn: () => workshopApi.getWorkshop(workshopId as string),
     enabled: Boolean(workshopId),
     retry: false,
@@ -82,5 +84,8 @@ export function useWorkshopBranchReadiness(): WorkshopBranchReadiness {
     status = canManageBranches ? "blocked-can-manage" : "blocked-read-only";
   }
 
-  return { status, activeBranchCount, canManageBranches };
+  return useMemo(
+    () => ({ status, activeBranchCount, canManageBranches }),
+    [status, activeBranchCount, canManageBranches],
+  );
 }

@@ -43,7 +43,7 @@ import {
   Store,
   Wrench,
 } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { CareEpisodeTable } from "@/components/care-episode/care-episode-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,7 +57,8 @@ import {
 import { useWorkshopSetupSummary } from "@/hooks/use-workshop-setup";
 import type { SetupSection } from "@/lib/workshop-setup";
 import { careEpisodeApi } from "@/lib/api";
-import { MEDIA_STALE_TIME } from "@/lib/constants";
+import { workshopKeys } from "@/lib/query-keys";
+import { SIGNED_MEDIA_REFETCH_MS } from "@/lib/constants";
 import type { WorkshopDetail } from "@/types/workshop";
 
 const RECENT_LIMIT = 5;
@@ -167,7 +168,7 @@ export function WorkshopOverviewSection({
   onNavigateSection,
 }: WorkshopOverviewSectionProps) {
   const episodesQuery = useQuery({
-    queryKey: ["workshop-overview-episodes", workshop.id],
+    queryKey: workshopKeys.overviewEpisodes(workshop.id),
     queryFn: () =>
       careEpisodeApi.listCareEpisodes({
         page: 1,
@@ -178,11 +179,11 @@ export function WorkshopOverviewSection({
     // D-213: las URLs firmadas vencen en ~1 h; refetch preventivo cada 5 min
     // (por debajo del TTL) para no dejar miniaturas vencidas en una pestaña
     // abierta. React Query pausa el intervalo cuando la pestaña no está activa.
-    refetchInterval: MEDIA_STALE_TIME,
+    refetchInterval: SIGNED_MEDIA_REFETCH_MS,
   });
 
   const verificationsQuery = useQuery({
-    queryKey: ["workshop-overview-verifications", workshop.id],
+    queryKey: workshopKeys.overviewVerifications(workshop.id),
     queryFn: () => careEpisodeApi.getCareEpisodeVerifications(),
     retry: false,
   });

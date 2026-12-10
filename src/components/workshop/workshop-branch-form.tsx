@@ -24,6 +24,7 @@ import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { workshopApi } from "@/lib/api";
+import { workshopKeys } from "@/lib/query-keys";
 import { resolveCreateBranchError } from "@/lib/workshop-errors";
 import type { WorkshopDetail } from "@/types/workshop";
 
@@ -118,7 +119,7 @@ export function WorkshopBranchForm({
         isHeadquarters: values.isHeadquarters && !hasHeadquarters,
       });
       await queryClient.invalidateQueries({
-        queryKey: ["workshop", workshop.id],
+        queryKey: workshopKeys.detail(workshop.id),
       });
       reset();
       onSuccess();

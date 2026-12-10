@@ -14,8 +14,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import WorkshopDetailPage from "@/app/(dashboard)/workshops/[id]/page";
+import { ContextChip } from "@/components/layout/context-chip";
+import { selectWorkshop } from "@/lib/active-context";
 import type { SessionUser } from "@/types/auth";
-import type { WorkshopDetail, WorkshopSpecialty } from "@/types/workshop";
+import type {
+  WorkshopDetail,
+  WorkshopInvitation,
+  WorkshopMember,
+  WorkshopRole,
+  WorkshopSpecialty,
+} from "@/types/workshop";
 
 const mockGetWorkshop = vi.fn();
 const mockListSpecialties = vi.fn();
@@ -25,6 +33,9 @@ const mockRemoveSpecialty = vi.fn();
 const mockListEpisodes = vi.fn();
 const mockGetVerifications = vi.fn();
 const mockListPhotos = vi.fn();
+const mockListMembers = vi.fn();
+const mockListInvitations = vi.fn();
+const mockListRoles = vi.fn();
 
 let mockUser: SessionUser | null = null;
 
@@ -37,6 +48,10 @@ vi.mock("@/lib/api", () => ({
       mockAddSpecialty(id, specialtyId),
     removeSpecialty: (id: string, specialtyId: string) =>
       mockRemoveSpecialty(id, specialtyId),
+    // Contexto miembro (Equipo / Roles y permisos).
+    listMembers: (id: string) => mockListMembers(id),
+    listInvitations: (id: string) => mockListInvitations(id),
+    listRoles: (id: string) => mockListRoles(id),
     // Solo se invocan en submit; no se ejercitan en este archivo.
     updateWorkshop: () => Promise.reject(new Error("not used")),
     createBranch: () => Promise.reject(new Error("not used")),
@@ -52,8 +67,9 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "w1" }),
+  usePathname: () => window.location.pathname,
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
-  // La página lee `?tab=sucursales` para el tab inicial (Suspense en prod).
+  // La página lee `?tab=...` para el tab inicial (Suspense en prod).
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
@@ -84,6 +100,17 @@ vi.mock("@/components/onboarding/onboarding-tour-provider", () => ({
   }),
 }));
 
+// Permisos de UI: permitir todas las acciones en tests de esta página.
+vi.mock("@/hooks/use-session-permissions", () => ({
+  useSessionPermissions: () => ({
+    can: () => true,
+    isSessionLoading: false,
+    permissions: new Set<string>(),
+    canAll: vi.fn(),
+    canAny: vi.fn(),
+  }),
+}));
+
 const workshop: WorkshopDetail = {
   id: "w1",
   name: "Taller Centro",
@@ -106,7 +133,14 @@ const frenos: WorkshopSpecialty = {
   description: null,
 };
 
-function makeUser(permissions: string[]): SessionUser {
+function makeUser(
+  permissions: string[],
+  role: { id: string; code: string; name: string } = {
+    id: "role-owner",
+    code: "owner",
+    name: "Owner",
+  },
+): SessionUser {
   return {
     id: "u1",
     email: "dueno@taller.com",
@@ -124,9 +158,9 @@ function makeUser(permissions: string[]): SessionUser {
         workshopId: "w1",
         workshop: { id: "w1", name: "Taller Centro" },
         role: {
-          id: "role-owner",
-          code: "owner",
-          name: "Owner",
+          id: role.id,
+          code: role.code,
+          name: role.name,
           permissions,
         },
       },
@@ -167,7 +201,7 @@ function mockEpisodesWith(primaryPhoto?: { url: string; expiresAt: string } | nu
 
 function renderPage() {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -457,5 +491,273 @@ describe("WorkshopDetailPage — pestaña Especialidades", () => {
     expect(
       screen.getByText(/necesitás permiso de administrador del taller/i),
     ).toBeInTheDocument();
+  });
+});
+
+// ── Contexto miembro: Equipo / Roles y permisos ─────────────────────────────
+
+const adminRole: WorkshopRole = {
+  id: "role-admin",
+  workshopId: "w1",
+  code: "admin",
+  name: "Administrador de taller",
+  description: null,
+  isSystem: false,
+  priority: 80,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  permissions: [
+    { id: "rp1", permission: { code: "member.list" } },
+    { id: "rp2", permission: { code: "member.invitation.list" } },
+    { id: "rp3", permission: { code: "workshop.roles.list" } },
+  ],
+};
+
+const mechanicRole: WorkshopRole = {
+  ...adminRole,
+  id: "role-mechanic",
+  code: "mechanic",
+  name: "Mechanic",
+  isSystem: true,
+  priority: 50,
+  permissions: [],
+};
+
+const memberFixture: WorkshopMember = {
+  id: "m1",
+  userId: "u1",
+  workshopId: "w1",
+  roleId: "role-admin",
+  defaultBranchId: null,
+  status: "active",
+  joinedAt: "2026-01-01T00:00:00.000Z",
+  leftAt: null,
+  user: {
+    id: "u1",
+    firstName: "Ana",
+    lastName: "Pérez",
+    email: "ana@taller.com",
+  },
+  role: { id: "role-admin", code: "admin", name: "Administrador de taller" },
+};
+
+const invitationFixture: WorkshopInvitation = {
+  id: "i1",
+  workshopId: "w1",
+  roleId: "role-admin",
+  invitedById: "u1",
+  email: "nuevo@taller.com",
+  expiresAt: "2026-12-31T00:00:00.000Z",
+  status: "pending",
+  acceptedAt: null,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  role: { id: "role-admin", code: "admin", name: "Administrador de taller" },
+};
+
+function renderPageWithChip() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ContextChip />
+      <WorkshopDetailPage />
+    </QueryClientProvider>,
+  );
+}
+
+const ADMIN_PERMISSIONS = [
+  "member.list",
+  "member.invitation.list",
+  "workshop.roles.list",
+];
+
+const MECHANIC_ROLE = {
+  id: "role-mechanic",
+  code: "mechanic",
+  name: "Mechanic",
+};
+
+describe("WorkshopDetailPage — deep-links Equipo / Roles y gate por prioridad", () => {
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("?tab=equipo abre Equipo para un administrador y conserva el ContextChip", async () => {
+    window.history.pushState({}, "", "/workshops/w1?tab=equipo");
+    mockUser = makeUser(ADMIN_PERMISSIONS, {
+      id: "role-admin",
+      code: "admin",
+      name: "Administrador de taller",
+    });
+    mockGetWorkshop.mockResolvedValue(workshop);
+    mockListSpecialties.mockResolvedValue([]);
+    mockListRoles.mockResolvedValue([adminRole]);
+    mockListMembers.mockResolvedValue([memberFixture]);
+    mockListInvitations.mockResolvedValue([invitationFixture]);
+    // Contexto WORKSHOP activo, como lo deja useRouteDerivedContext en la app.
+    selectWorkshop("w1");
+
+    renderPageWithChip();
+
+    expect(await screen.findByText("Taller: Taller Centro")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("list", { name: "Miembros del taller" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Ana Pérez")).toBeInTheDocument();
+    expect(mockListMembers).toHaveBeenCalledWith("w1");
+    expect(
+      screen.queryByText(
+        "Solo los administradores del taller pueden ver el equipo.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("?tab=roles abre Roles y permisos", async () => {
+    window.history.pushState({}, "", "/workshops/w1?tab=roles");
+    mockUser = makeUser(ADMIN_PERMISSIONS, {
+      id: "role-admin",
+      code: "admin",
+      name: "Administrador de taller",
+    });
+    mockGetWorkshop.mockResolvedValue(workshop);
+    mockListSpecialties.mockResolvedValue([]);
+    mockListRoles.mockResolvedValue([adminRole]);
+
+    renderPage();
+
+    expect(
+      await screen.findByRole("list", { name: "Roles del taller" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Administrador de taller")).toBeInTheDocument();
+  });
+
+  it.each([80, 100])(
+    "prioridad %i ve ambos tabs y dispara las 3 queries al abrirlos",
+    async (priority) => {
+      mockUser = makeUser(ADMIN_PERMISSIONS, {
+        id: "role-admin",
+        code: "admin",
+        name: "Administrador de taller",
+      });
+      mockGetWorkshop.mockResolvedValue(workshop);
+      mockListSpecialties.mockResolvedValue([]);
+      mockListRoles.mockResolvedValue([{ ...adminRole, priority }]);
+      mockListMembers.mockResolvedValue([memberFixture]);
+      mockListInvitations.mockResolvedValue([invitationFixture]);
+      const user = userEvent.setup();
+
+      renderPage();
+
+      expect(
+        await screen.findByRole("tab", { name: "Equipo" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("tab", { name: "Roles y permisos" }),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole("tab", { name: "Equipo" }));
+      await screen.findByRole("list", { name: "Miembros del taller" });
+
+      await user.click(screen.getByRole("tab", { name: "Roles y permisos" }));
+      await screen.findByRole("list", { name: "Roles del taller" });
+
+      expect(mockListMembers).toHaveBeenCalledTimes(1);
+      expect(mockListInvitations).toHaveBeenCalledTimes(1);
+      // La clave de roles se comparte con el gate: un único fetch.
+      expect(mockListRoles).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    { priority: 50, role: MECHANIC_ROLE },
+    {
+      priority: 30,
+      role: { id: "role-employee", code: "employee", name: "Employee" },
+    },
+  ])(
+    "prioridad $priority: ve Equipo, no ve Roles, sin queries y con estado informativo",
+    async ({ role }) => {
+      mockUser = makeUser([], role);
+      mockGetWorkshop.mockResolvedValue(workshop);
+      mockListSpecialties.mockResolvedValue([]);
+      const user = userEvent.setup();
+
+      renderPage();
+
+      await screen.findByRole("heading", { name: "Taller Centro" });
+      expect(
+        await screen.findByRole("tab", { name: "Equipo" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("tab", { name: "Roles y permisos" }),
+      ).not.toBeInTheDocument();
+      expect(mockListMembers).not.toHaveBeenCalled();
+      expect(mockListInvitations).not.toHaveBeenCalled();
+      expect(mockListRoles).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("tab", { name: "Equipo" }));
+      expect(
+        await screen.findByText(
+          "Solo los administradores del taller pueden ver el equipo.",
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("prioridad 50 con acceso a roles: la prioridad real manda y oculta Roles", async () => {
+    // Fuente alcanzable (rol con workshop.roles.list) pero prioridad 50:
+    // la visibilidad de Roles se decide por priority, no por el permiso.
+    mockUser = makeUser(["workshop.roles.list"], MECHANIC_ROLE);
+    mockGetWorkshop.mockResolvedValue(workshop);
+    mockListSpecialties.mockResolvedValue([]);
+    mockListRoles.mockResolvedValue([mechanicRole]);
+
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Taller Centro" });
+    await waitFor(() => expect(mockListRoles).toHaveBeenCalledWith("w1"));
+    expect(screen.getByRole("tab", { name: "Equipo" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "Roles y permisos" }),
+    ).not.toBeInTheDocument();
+    expect(mockListMembers).not.toHaveBeenCalled();
+    expect(mockListInvitations).not.toHaveBeenCalled();
+  });
+
+  it("?tab=equipo abre Equipo con prioridad 50 (sin queries del equipo)", async () => {
+    window.history.pushState({}, "", "/workshops/w1?tab=equipo");
+    mockUser = makeUser([], MECHANIC_ROLE);
+    mockGetWorkshop.mockResolvedValue(workshop);
+    mockListSpecialties.mockResolvedValue([]);
+
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "Solo los administradores del taller pueden ver el equipo.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Equipo" })).toHaveAttribute(
+      "data-active",
+    );
+    expect(mockListMembers).not.toHaveBeenCalled();
+    expect(mockListInvitations).not.toHaveBeenCalled();
+  });
+
+  it("?tab=roles con prioridad 50 cae a Resumen", async () => {
+    window.history.pushState({}, "", "/workshops/w1?tab=roles");
+    mockUser = makeUser([], MECHANIC_ROLE);
+    mockGetWorkshop.mockResolvedValue(workshop);
+    mockListSpecialties.mockResolvedValue([]);
+
+    renderPage();
+
+    expect(await screen.findByText("Atenciones recientes")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Resumen" })).toHaveAttribute(
+      "data-active",
+    );
+    expect(
+      screen.queryByRole("tab", { name: "Roles y permisos" }),
+    ).not.toBeInTheDocument();
   });
 });

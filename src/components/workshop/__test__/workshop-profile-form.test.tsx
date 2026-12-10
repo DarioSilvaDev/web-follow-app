@@ -1,6 +1,9 @@
 /**
- * Tests del rediseño UX del perfil del taller (etapas 0-2 del handoff):
- * secciones, chip "opcional", contador, feedback al blur y estado de guardado.
+ * Tests del perfil del taller: rediseño UX + gate de permisos (PROD-003 / FR-004).
+ *
+ * El gate usa `canInWorkshop` sobre `workshopMemberships[].role.permissions`
+ * (SEC-003), nunca `role.code`. Un mecánico VE los datos pero no puede
+ * editarlos; el backend sigue siendo la frontera de enforcement.
  *
  * No se testea la API en sí: se mockea `updateWorkshop` y se verifica el payload
  * que sale del componente (sin inventar campos ni normalizar el CUIT).
@@ -14,14 +17,20 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { WorkshopProfileForm } from "@/components/workshop/workshop-profile-form";
+import type { SessionUser } from "@/types/auth";
 import type { WorkshopDetail } from "@/types/workshop";
 
 const mockUpdate = vi.fn();
+let mockUser: SessionUser | null = null;
 
 vi.mock("@/lib/api", () => ({
   workshopApi: {
     updateWorkshop: (...args: unknown[]) => mockUpdate(...args),
   },
+}));
+
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: mockUser }),
 }));
 
 vi.mock("@/components/onboarding/tour-launcher", () => ({
@@ -46,6 +55,51 @@ const workshop: WorkshopDetail = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
+/** `rolePermissions: undefined` simula una sesión cacheada anterior a SEC-003. */
+function makeUser(options: {
+  roleCode?: string;
+  workshopId?: string;
+  rolePermissions?: string[] | null;
+  systemRoles?: string[];
+} = {}): SessionUser {
+  const {
+    roleCode = "owner",
+    workshopId = "w1",
+    rolePermissions = ["workshop.update"],
+    systemRoles = [],
+  } = options;
+  return {
+    id: "u1",
+    email: "dueno@taller.com",
+    firstName: "Ana",
+    lastName: "Pérez",
+    alias: null,
+    avatarUrl: null,
+    language: "es",
+    status: "active",
+    isVehicleOwner: false,
+    phone: null,
+    roles: systemRoles.map((type) => ({
+      id: `sys-${type}`,
+      type,
+      name: type,
+      permissions: ["*"],
+    })),
+    workshopMemberships: [
+      {
+        workshopId,
+        workshop: { id: workshopId, name: "Taller" },
+        role: {
+          id: `role-${roleCode}`,
+          code: roleCode,
+          name: roleCode,
+          permissions: rolePermissions ?? undefined,
+        },
+      },
+    ],
+  };
+}
+
 function renderForm() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -59,6 +113,7 @@ function renderForm() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockUser = makeUser();
 });
 
 describe("WorkshopProfileForm — rediseño UX", () => {
@@ -77,12 +132,12 @@ describe("WorkshopProfileForm — rediseño UX", () => {
     const user = userEvent.setup();
     renderForm();
 
-    expect(
-      screen.getByText(`${DESCRIPTION.length}/200`),
-    ).toBeInTheDocument();
+    expect(screen.getByText(`${DESCRIPTION.length}/200`)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/descripción/i), "!");
-    expect(screen.getByText(`${DESCRIPTION.length + 1}/200`)).toBeInTheDocument();
+    expect(
+      screen.getByText(`${DESCRIPTION.length + 1}/200`),
+    ).toBeInTheDocument();
   });
 
   it("Guardar arranca deshabilitado y se habilita cuando hay cambios", async () => {
@@ -106,7 +161,9 @@ describe("WorkshopProfileForm — rediseño UX", () => {
     await user.clear(email);
     // El campo es opcional: vacío es válido. Se necesita un valor inválido.
     await user.type(email, "no-es-email");
-    expect(screen.queryByText("Ingresá un email válido.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Ingresá un email válido."),
+    ).not.toBeInTheDocument();
 
     await user.tab();
     expect(
@@ -138,6 +195,104 @@ describe("WorkshopProfileForm — rediseño UX", () => {
     expect(
       await screen.findByText("Los datos del taller se actualizaron."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /guardar cambios/i })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /guardar cambios/i }),
+    ).toBeDisabled();
+  });
+});
+
+describe("WorkshopProfileForm — permisos (PROD-003 / FR-004)", () => {
+  const READ_ONLY_HELP =
+    "Estos datos son de solo lectura para tu rol. Si necesitás modificarlos, contactá al administrador del taller.";
+
+  it("un mecánico ve los 7 datos en modo lectura: readOnly, ayuda y Guardar deshabilitado", () => {
+    mockUser = makeUser({ roleCode: "mechanic", rolePermissions: [] });
+    renderForm();
+
+    for (const title of ["Identidad", "Contacto", "Presencia online"]) {
+      expect(
+        screen.getByRole("heading", { level: 3, name: title }),
+      ).toBeInTheDocument();
+    }
+    // Los datos siguen visibles: PROD-003 prohíbe ocultar la sección.
+    expect(screen.getByDisplayValue("Lo de Darío")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Dario Silva")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("dario@example.com")).toBeInTheDocument();
+
+    for (const label of [
+      /^nombre/i,
+      /razón social/i,
+      /^cuit/i,
+      /^email/i,
+      /^teléfono/i,
+      /sitio web/i,
+      /descripción/i,
+    ]) {
+      expect(screen.getByLabelText(label)).toHaveAttribute("readonly");
+    }
+
+    expect(screen.getByText(READ_ONLY_HELP)).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: /guardar cambios/i });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-describedby", "workshop-readonly-help");
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("no habilita por otro rol ni otra membresía: el permiso es por workshop.id", () => {
+    mockUser = makeUser({ workshopId: "w2", rolePermissions: ["workshop.update"] });
+    renderForm();
+
+    expect(screen.getByText(READ_ONLY_HELP)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /guardar cambios/i }),
+    ).toBeDisabled();
+  });
+
+  it("super_admin conserva el acceso aunque su membresía sea de mecánico", async () => {
+    const user = userEvent.setup();
+    mockUser = makeUser({
+      roleCode: "mechanic",
+      rolePermissions: [],
+      systemRoles: ["super_admin"],
+    });
+    renderForm();
+
+    const save = screen.getByRole("button", { name: /guardar cambios/i });
+    await user.type(screen.getByLabelText(/^nombre/i), "!");
+    expect(save).toBeEnabled();
+  });
+
+  it("sesión cacheada sin permissions cae a lectura (fallback seguro)", () => {
+    mockUser = makeUser({ rolePermissions: null });
+    renderForm();
+
+    expect(screen.getByLabelText(/^nombre/i)).toHaveAttribute("readonly");
+    expect(
+      screen.getByRole("button", { name: /guardar cambios/i }),
+    ).toBeDisabled();
+  });
+
+  it("un 403 real entra en lectura SIN ocultar los datos y muestra el copy mapeado", async () => {
+    const user = userEvent.setup();
+    mockUpdate.mockRejectedValue({
+      status: 403,
+      message: "Missing required permissions",
+    });
+    renderForm();
+
+    await user.type(screen.getByLabelText(/^nombre/i), "!");
+    await user.click(screen.getByRole("button", { name: /guardar cambios/i }));
+
+    expect(
+      await screen.findByText(
+        "Necesitás permiso de administrador del taller para editar estos datos.",
+      ),
+    ).toBeInTheDocument();
+    // Antes del fix, el early return borraba el formulario entero.
+    expect(screen.getByDisplayValue("Lo de Darío!")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^nombre/i)).toHaveAttribute("readonly");
+    expect(
+      screen.getByRole("button", { name: /guardar cambios/i }),
+    ).toBeDisabled();
   });
 });

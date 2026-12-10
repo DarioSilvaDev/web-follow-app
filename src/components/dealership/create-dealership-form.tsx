@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { dealershipApi } from "@/lib/api";
+import { dealershipKeys } from "@/lib/query-keys";
 
 export const createDealershipSchema = z.object({
   name: z
@@ -105,7 +106,7 @@ export function CreateDealershipForm() {
       // (`dealerships/page.tsx:33`): `["dealerships"]` NO matchea por prefijo
       // (`dealerships-mine` ≠ `dealerships`) y la invalidación quedaba muerta
       // ⇒ "Volver a concesionarias" podía no mostrar la recién creada.
-      queryClient.invalidateQueries({ queryKey: ["dealerships-mine"] });
+      queryClient.invalidateQueries({ queryKey: dealershipKeys.mine() });
       router.push(`/dealerships/${dealership.id}`);
     } catch (error) {
       const status = (error as { status?: number }).status;
