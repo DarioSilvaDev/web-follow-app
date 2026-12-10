@@ -21,6 +21,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { useChangePassword } from "@/hooks/use-password-reset";
 import { useAuth } from "@/hooks/use-auth";
 import { usersApi } from "@/lib/api";
+import { profileKeys } from "@/lib/query-keys";
 import { resolveAliasErrorMessage } from "@/lib/transfer-errors";
 import { PersonalInfoCard } from "./personal-info-card";
 
@@ -72,7 +73,7 @@ function AliasCard() {
   const queryClient = useQueryClient();
   const { refreshSession } = useAuth();
   const { data, isLoading, dataUpdatedAt } = useQuery({
-    queryKey: ["my-alias"],
+    queryKey: profileKeys.alias(),
     queryFn: () => usersApi.getMyAlias(),
   });
 
@@ -95,7 +96,7 @@ function AliasCard() {
   const updateAlias = useMutation({
     mutationFn: (alias: string | null) => usersApi.updateMyAlias(alias),
     onSuccess: (result) => {
-      queryClient.setQueryData(["my-alias"], result);
+      queryClient.setQueryData(profileKeys.alias(), result);
       // Item 4 (fase de ajustes): SessionUser.alias queda stale tras PATCH
       // /users/me/alias; refreshSession() recarga GET /auth/me (setUser).
       // Cubre actualizar Y eliminar (ambos usan este mismo onSuccess).

@@ -12,6 +12,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/query-client";
 import {
   clearActiveContext,
   clearWorkshop,
@@ -98,9 +100,11 @@ afterEach(() => {
 
 function renderLayout() {
   return render(
-    <DashboardLayout>
-      <p>contenido</p>
-    </DashboardLayout>,
+    <QueryClientProvider client={queryClient}>
+      <DashboardLayout>
+        <p>contenido</p>
+      </DashboardLayout>
+    </QueryClientProvider>,
   );
 }
 

@@ -33,15 +33,17 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LoadingState } from "@/components/ui/loading-state";
 import { ContextChip } from "@/components/layout/context-chip";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { MobileNavDrawer } from "@/components/layout/mobile-nav-drawer";
 import { AccountMenu } from "@/components/layout/account-menu";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { buildNavSections } from "@/components/layout/nav-config";
 import { OnboardingTourProvider } from "@/components/onboarding/onboarding-tour-provider";
-import "driver.js/dist/driver.css";
 import { useAuth } from "@/hooks/use-auth";
+import { useSessionPermissions } from "@/hooks/use-session-permissions";
 import { useRouteDerivedContext } from "@/hooks/use-route-derived-context";
 import { hasAdminAccess } from "@/lib/admin-access";
 import { authApi } from "@/lib/api";
@@ -54,6 +56,7 @@ export default function DashboardLayout({
   const router = useRouter();
   const pathname = usePathname();
   const { status, user, clearSession } = useAuth();
+  const { can } = useSessionPermissions();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   // Contexto activo derivado de la ruta (ruta explícita > contexto vigente).
@@ -76,6 +79,13 @@ export default function DashboardLayout({
       );
     }
   }, [status, router]);
+
+  // El bootstrap de sesión ya no bloquea el árbol global (ver AuthProvider):
+  // este shell protegido es quien muestra el splash mientras `status` resuelve.
+  // Va después de TODOS los hooks para no alterar su orden.
+  if (status === "loading") {
+    return <LoadingState fullScreen label="Cargando sesión…" />;
+  }
 
   const handleLogout = async () => {
     try {
@@ -122,6 +132,7 @@ export default function DashboardLayout({
     // Onboarding administrado de concesionaria: "Administración" (workspace
     // admin) solo para roles/permisos de plataforma (UX — el backend enforcea).
     isAdmin: hasAdminAccess(user),
+    can,
   });
 
   return (
@@ -188,7 +199,7 @@ export default function DashboardLayout({
 
           <main className="flex-1 bg-muted/30">
             <div className="mx-auto w-full max-w-screen-xl px-4 py-6">
-              {children}
+              <PermissionGate>{children}</PermissionGate>
             </div>
           </main>
         </div>
