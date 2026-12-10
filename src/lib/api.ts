@@ -1,5 +1,7 @@
 import ky, { HTTPError, isHTTPError } from "ky";
+import { API_BASE_URL, apiBasePathname } from "@/lib/api-url";
 import { clearActiveContext, getActiveContext } from "@/lib/active-context";
+import { emitForbidden } from "@/lib/session-events";
 import type { SessionUser } from "@/types/auth";
 import type {
   CareEpisode,
@@ -59,6 +61,14 @@ import type {
   UpdateAdminWorkshopStatusInput,
 } from "@/types/admin";
 import type {
+  CreatePermissionInput,
+  CreateTenantRoleInput,
+  Permission,
+  TenantRole,
+  UpdatePermissionInput,
+  UpdateTenantRoleInput,
+} from "@/types/permission";
+import type {
   InvitationClaimInput,
   InvitationClaimPreview,
   InvitationClaimResult,
@@ -71,11 +81,20 @@ import type {
 } from "@/types/invitation";
 import type {
   CreateBranchInput,
+  CreateWorkshopRoleInput,
+  InviteWorkshopMemberInput,
   UpdateWorkshopInput,
+  UpdateWorkshopMemberRoleInput,
+  UpdateWorkshopRoleDetailsInput,
+  WorkshopAssignablePermission,
   WorkshopBranch,
   WorkshopDetail,
+  WorkshopInvitation,
+  WorkshopInvitationCreated,
   WorkshopListResponse,
   WorkshopCatalogResponse,
+  WorkshopMember,
+  WorkshopRole,
   WorkshopSearchResult,
   WorkshopSpecialty,
 } from "@/types/workshop";
@@ -131,13 +150,10 @@ export { HTTPError, isHTTPError };
  * "vehicles", "care-episodes/lookup", etc.
  */
 function apiRelativePath(requestUrl: string): string {
-  const apiPrefix =
-    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
   try {
     const url = new URL(requestUrl);
-    const prefixUrl = new URL(apiPrefix);
     return url.pathname.replace(
-      prefixUrl.pathname.replace(/\/$/, "") + "/",
+      apiBasePathname().replace(/\/$/, "") + "/",
       "",
     );
   } catch {
@@ -184,6 +200,22 @@ function isContextFreePath(path: string): boolean {
   );
 }
 
+/**
+ * 403 global (RBAC): se notifica y se revalida la sesión.
+ * Se excluyen `auth/*` (un 403 de `/auth/me` generaría un loop de refresh)
+ * y las APIs públicas de wizards/reclamo (no tienen sesión que revalidar).
+ * `admin/*` SÍ se notifica: el workspace admin también tiene permisos.
+ */
+function shouldNotifyForbidden(path: string): boolean {
+  return (
+    !isAuthApiPath(path) &&
+    !path.startsWith("dealerships/wizard/") &&
+    !path.startsWith("workshops/wizard/") &&
+    !path.startsWith("users/wizard/") &&
+    !path.startsWith("vehicle-claims/public/")
+  );
+}
+
 /** Inyecta los headers de contexto si hay taller/concesionaria seleccionado y NO es auth/* ni público. */
 function injectActiveContextHeaders({ request }: { request: Request }): void {
   const context = getActiveContext();
@@ -217,7 +249,7 @@ let refreshPromise: Promise<void> | null = null;
 const UPLOAD_TIMEOUT_MS = 30_000;
 
 export const api = ky.create({
-  prefix: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api",
+  prefix: API_BASE_URL,
   timeout: 10_000,
   credentials: "include",
   retry: { limit: 1, statusCodes: [401] },
@@ -227,6 +259,15 @@ export const api = ky.create({
       // Consignación (D-TL-12): DEALERSHIP también inyecta headers.
       (hookArg) => {
         injectActiveContextHeaders(hookArg);
+      },
+    ],
+    afterResponse: [
+      // RBAC: cualquier 403 dispara aviso + revalidación de permisos.
+      // El hook recibe un CLON de la response: leer solo `status` es seguro.
+      ({ request, response }) => {
+        if (response.status !== 403) return;
+        const path = apiRelativePath(request.url);
+        if (shouldNotifyForbidden(path)) emitForbidden(path);
       },
     ],
     beforeRetry: [
@@ -240,14 +281,27 @@ export const api = ky.create({
           return ky.stop;
         }
 
+        // Contrato backend (D-025): AUTH_REQUIRED = no hay artefacto de
+        // sesión alguno; SESSION_INVALID = el usuario ya no existe. Ninguno
+        // se recupera con POST /auth/refresh → cortar acá.
+        // Se RELANZA el 401 original (no `ky.stop`): en ky 2 `stop` resuelve
+        // la promesa con undefined en vez de rechazar, y los callers esperan
+        // el HTTPError. ACCESS_TOKEN_EXPIRED (o un code desconocido) sigue al
+        // refresh: puede haber refresh cookie válida.
+        const errorCode = normalizeErrorBody(error).code;
+        if (
+          errorCode === "AUTH_REQUIRED" ||
+          errorCode === "SESSION_INVALID"
+        ) {
+          throw error;
+        }
+
         // Skip refresh for public auth endpoints
         try {
           const url = new URL(error.request.url);
           const path = url.pathname;
-          const apiPrefix =
-            process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
           const relativePath = path.replace(
-            new URL(apiPrefix).pathname + "/",
+            apiBasePathname().replace(/\/$/, "") + "/",
             "",
           );
           const publicEndpoints = [
@@ -963,7 +1017,7 @@ export const vehicleApi = {
 // ---------------------------------------------------------------------------
 
 export const careEpisodeApi = {
-  /** F-020 RF-2: busca vehículo por patente EXACTA (normalizada trim+uppercase, D-037/D-042). Sin PII. */
+  /** F-020 RF-2: busca vehículo por patente EXACTA (normalizada trim+uppercase, D-037/D-042). El celular del propietario viene como sugerencia con origen/fecha para precargar el check-in. */
   lookupVehicleByPlate: (plate: string) =>
     api
       .get("care-episodes/lookup", { searchParams: { plate } })
@@ -1273,6 +1327,136 @@ export const workshopApi = {
     api
       .post(`workshops/${workshopId}/branches`, { json: input })
       .json<WorkshopBranch>()
+      .catch(toApiError),
+
+  // -------------------------------------------------------------------------
+  // Lecturas del contexto MIEMBRO (Fase 0/1 del detalle de taller).
+  //
+  // Los tres endpoints YA existen en backend y exigen, además de membresía
+  // activa, un permiso del rol del taller:
+  // - GET /workshops/:id/members     → `member.list`
+  // - GET /workshops/:id/invitations → `member.invitation.list`
+  // - GET /workshops/:id/roles       → `workshop.roles.list`
+  //
+  // ContextGuard valida que el taller del path coincida con el contexto activo
+  // (los headers `X-Context-*` los inyecta `injectActiveContextHeaders` en la
+  // capa base: no se duplican acá).
+  //
+  // SIN mutaciones en esta fase (invitar/editar rol/quitar miembro quedan
+  // fuera de alcance).
+  // -------------------------------------------------------------------------
+
+  /** GET /workshops/:id/members → miembros no inactivos (`member.list`). */
+  listMembers: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/members`)
+      .json<WorkshopMember[]>()
+      .catch(toApiError),
+
+  /**
+   * GET /workshops/:id/invitations → invitaciones del taller
+   * (`member.invitation.list`). El listado NO incluye `token` (se entrega una
+   * sola vez al crear): la UI no lo muestra ni lo inventa.
+   */
+  listInvitations: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/invitations`)
+      .json<WorkshopInvitation[]>()
+      .catch(toApiError),
+
+  /**
+   * GET /workshops/:id/roles → roles del taller con permisos incluidos
+   * (`workshop.roles.list`). Es la única fuente real de `priority` accesible
+   * a un miembro (GET /auth/me no la expone).
+   */
+  listRoles: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/roles`)
+      .json<WorkshopRole[]>()
+      .catch(toApiError),
+
+  /**
+   * GET /workshops/:id/permissions → catálogo ACOTADO de permisos asignables a
+   * roles del taller (`workshop.roles.list`). El backend excluye los módulos de
+   * plataforma (`admin`), ordena por module/code y valida el contexto WORKSHOP.
+   */
+  listAssignablePermissions: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/permissions`)
+      .json<WorkshopAssignablePermission[]>()
+      .catch(toApiError),
+
+  /**
+   * PATCH /workshops/:id/roles/:roleId → actualiza un rol del taller
+   * (`workshop.roles.update`). Para roles `isSystem` el backend SOLO acepta
+   * `permissionCodes`; la identidad (code/name/description/priority/isSystem)
+   * se rechaza con 403. Para roles custom acepta name/description/priority/
+   * permissionCodes. Ver `workshop-role-errors.ts` para 400/409.
+   */
+  updateWorkshopRole: (
+    workshopId: string,
+    roleId: string,
+    input: { permissionCodes: string[] },
+  ) =>
+    api
+      .patch(`workshops/${workshopId}/roles/${roleId}`, { json: input })
+      .json<WorkshopRole>()
+      .catch(toApiError),
+
+  /** PATCH /workshops/:id/roles/:roleId para roles custom (Fase 3). */
+  updateWorkshopRoleDetails: (
+    workshopId: string,
+    roleId: string,
+    input: UpdateWorkshopRoleDetailsInput,
+  ) =>
+    api
+      .patch(`workshops/${workshopId}/roles/${roleId}`, { json: input })
+      .json<WorkshopRole>()
+      .catch(toApiError),
+
+  /** POST /workshops/:id/roles (`workshop.roles.create`). */
+  createWorkshopRole: (workshopId: string, input: CreateWorkshopRoleInput) =>
+    api
+      .post(`workshops/${workshopId}/roles`, { json: input })
+      .json<WorkshopRole>()
+      .catch(toApiError),
+
+  /** DELETE /workshops/:id/roles/:roleId (`workshop.roles.delete`). */
+  deleteWorkshopRole: (workshopId: string, roleId: string) =>
+    api
+      .delete(`workshops/${workshopId}/roles/${roleId}`)
+      .then(() => undefined)
+      .catch(toApiError),
+
+  /**
+   * POST /workshops/:id/invitations (`member.invite`).
+   * La respuesta incluye `token` una sola vez: la UI debe mostrarlo/copiarlo.
+   */
+  inviteWorkshopMember: (
+    workshopId: string,
+    input: InviteWorkshopMemberInput,
+  ) =>
+    api
+      .post(`workshops/${workshopId}/invitations`, { json: input })
+      .json<WorkshopInvitationCreated>()
+      .catch(toApiError),
+
+  /** PATCH /workshops/:id/members/:memberId/role (`member.role.update`). */
+  updateWorkshopMemberRole: (
+    workshopId: string,
+    memberId: string,
+    input: UpdateWorkshopMemberRoleInput,
+  ) =>
+    api
+      .patch(`workshops/${workshopId}/members/${memberId}/role`, { json: input })
+      .then(() => undefined)
+      .catch(toApiError),
+
+  /** DELETE /workshops/:id/members/:memberId (`member.remove`). */
+  removeWorkshopMember: (workshopId: string, memberId: string) =>
+    api
+      .delete(`workshops/${workshopId}/members/${memberId}`)
+      .then(() => undefined)
       .catch(toApiError),
 
   // -------------------------------------------------------------------------
@@ -1642,6 +1826,20 @@ export const vehicleClaimApi = {
 // El prefijo `admin/` no inyecta headers de contexto (workspace PLATFORM).
 // ---------------------------------------------------------------------------
 
+/**
+ * Deriva los códigos de permiso de un rol de tenant desde las filas puente
+ * RolePermission que devuelve el backend (`permissions[].permission.code`).
+ * Descarta asignaciones sin permiso o sin código y deduplica repetidos.
+ */
+function mapRolePermissionCodes(
+  permissions: AdminEntityRoleItem["permissions"],
+): string[] {
+  const codes = (permissions ?? [])
+    .map((assignment) => assignment.permission?.code)
+    .filter((code): code is string => Boolean(code));
+  return [...new Set(codes)];
+}
+
 export const adminApi = {
   /** GET /admin/dealerships → envelope paginado filtrable por status. */
   listDealerships: ({
@@ -1877,6 +2075,15 @@ export const adminApi = {
     api
       .get(`admin/workshops/${encodeURIComponent(workshopId)}/roles`)
       .json<AdminEntityRoleItem[]>()
+      .then((items) =>
+        items.map(
+          (item) =>
+            ({
+              ...item,
+              permissionCodes: mapRolePermissionCodes(item.permissions),
+            }) as TenantRole,
+        ),
+      )
       .catch(toApiError),
 
   /** POST /admin/workshops/:id/members { email, roleId } — alta directa (el email debe pertenecer a un usuario registrado). Reactiva membresía inactive previa si existía; `reactivated` lo distingue. */
@@ -1932,6 +2139,15 @@ export const adminApi = {
     api
       .get(`admin/dealerships/${encodeURIComponent(dealershipId)}/roles`)
       .json<AdminEntityRoleItem[]>()
+      .then((items) =>
+        items.map(
+          (item) =>
+            ({
+              ...item,
+              permissionCodes: mapRolePermissionCodes(item.permissions),
+            }) as TenantRole,
+        ),
+      )
       .catch(toApiError),
 
   /** POST /admin/dealerships/:id/members { email, roleId } — alta directa; reactiva membresía inactive si existía; `reactivated` lo distingue. */
@@ -1965,6 +2181,121 @@ export const adminApi = {
     api
       .delete(
         `admin/dealerships/${encodeURIComponent(dealershipId)}/members/${encodeURIComponent(memberId)}`,
+      )
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  // -----------------------------------------------------------------------
+  // Permisos de plataforma (workspace admin) — sin envoltura { data, meta }.
+  // -----------------------------------------------------------------------
+
+  /** GET /api/admin/permissions?module= → Permission[] */
+  listPermissions: ({
+    module,
+  }: {
+    module?: string;
+  } = {}) =>
+    api
+      .get("admin/permissions", {
+        searchParams: { ...(module ? { module } : {}) },
+      })
+      .json<Permission[]>()
+      .catch(toApiError),
+
+  /** POST /api/admin/permissions → Permission (code se deriva en backend). */
+  createPermission: (input: CreatePermissionInput) =>
+    api.post("admin/permissions", { json: input }).json<Permission>().catch(toApiError),
+
+  /** PATCH /api/admin/permissions/:id → Permission. */
+  updatePermission: (id: string, input: UpdatePermissionInput) =>
+    api
+      .patch(`admin/permissions/${encodeURIComponent(id)}`, { json: input })
+      .json<Permission>()
+      .catch(toApiError),
+
+  /** DELETE /api/admin/permissions/:id → 409 si el permiso está en uso. */
+  deletePermission: (id: string) =>
+    api
+      .delete(`admin/permissions/${encodeURIComponent(id)}`)
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  // -----------------------------------------------------------------------
+  // Roles de taller (workspace admin) — sin envoltura { data, meta }.
+  // -----------------------------------------------------------------------
+
+  /** POST /api/admin/workshops/:workshopId/roles → TenantRole */
+  createWorkshopRole: (
+    workshopId: string,
+    input: CreateTenantRoleInput,
+  ) =>
+    api
+      .post(
+        `admin/workshops/${encodeURIComponent(workshopId)}/roles`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** PATCH /api/admin/workshops/:workshopId/roles/:roleId → TenantRole */
+  updateWorkshopRole: (
+    workshopId: string,
+    roleId: string,
+    input: UpdateTenantRoleInput,
+  ) =>
+    api
+      .patch(
+        `admin/workshops/${encodeURIComponent(workshopId)}/roles/${encodeURIComponent(roleId)}`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** DELETE /api/admin/workshops/:workshopId/roles/:roleId → 400 si tiene miembros/invitaciones. */
+  deleteWorkshopRole: (workshopId: string, roleId: string) =>
+    api
+      .delete(
+        `admin/workshops/${encodeURIComponent(workshopId)}/roles/${encodeURIComponent(roleId)}`,
+      )
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  // -----------------------------------------------------------------------
+  // Roles de concesionaria (workspace admin) — sin envoltura { data, meta }.
+  // -----------------------------------------------------------------------
+
+  /** POST /api/admin/dealerships/:dealershipId/roles → TenantRole */
+  createDealershipRole: (
+    dealershipId: string,
+    input: CreateTenantRoleInput,
+  ) =>
+    api
+      .post(
+        `admin/dealerships/${encodeURIComponent(dealershipId)}/roles`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** PATCH /api/admin/dealerships/:dealershipId/roles/:roleId → TenantRole */
+  updateDealershipRole: (
+    dealershipId: string,
+    roleId: string,
+    input: UpdateTenantRoleInput,
+  ) =>
+    api
+      .patch(
+        `admin/dealerships/${encodeURIComponent(dealershipId)}/roles/${encodeURIComponent(roleId)}`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** DELETE /api/admin/dealerships/:dealershipId/roles/:roleId → 400 si tiene miembros/invitaciones. */
+  deleteDealershipRole: (dealershipId: string, roleId: string) =>
+    api
+      .delete(
+        `admin/dealerships/${encodeURIComponent(dealershipId)}/roles/${encodeURIComponent(roleId)}`,
       )
       .then(() => undefined as void)
       .catch(toApiError),

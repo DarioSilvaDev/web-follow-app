@@ -153,6 +153,76 @@ describe("API client — refresh interceptor", () => {
   });
 
   /**
+   * Contrato backend (D-025): AUTH_REQUIRED (sin artefacto de sesión) y
+   * SESSION_INVALID (usuario inexistente) son terminales: el refresh no puede
+   * recuperarlos, así que no se llama a /auth/refresh.
+   */
+  it.each(["AUTH_REQUIRED", "SESSION_INVALID"])(
+    "does NOT refresh on 401 with terminal code %s",
+    async (code) => {
+      fetchSpy.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const { url, method } = extractFetchInfo(input, init);
+          capturedRequests.push({ url, method });
+
+          if (url.includes("auth/refresh")) {
+            return makeResponse(200, { message: "ok" });
+          }
+          return makeResponse(401, { message: "Unauthorized", code });
+        },
+      );
+
+      const { api } = await import("@/lib/api");
+
+      await expect(api.get("auth/me").json()).rejects.toMatchObject({
+        response: { status: 401 },
+        data: { code },
+      });
+
+      const refreshCalls = capturedRequests.filter((r) =>
+        r.url.includes("auth/refresh"),
+      );
+      expect(refreshCalls).toHaveLength(0);
+    },
+  );
+
+  /**
+   * ACCESS_TOKEN_EXPIRED (token vencido/inválido) SÍ debe intentar refresh:
+   * el usuario puede tener una refresh cookie válida.
+   */
+  it("still refreshes on 401 with ACCESS_TOKEN_EXPIRED", async () => {
+    let meCalls = 0;
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+
+        if (url.includes("auth/refresh")) {
+          return makeResponse(200, { message: "ok" });
+        }
+
+        meCalls++;
+        if (meCalls === 1) {
+          return makeResponse(401, {
+            message: "El token de acceso expiró o es inválido",
+            code: "ACCESS_TOKEN_EXPIRED",
+          });
+        }
+        return makeResponse(200, { id: "u1" });
+      },
+    );
+
+    const { api } = await import("@/lib/api");
+    const result = await api.get("auth/me").json();
+
+    expect(result).toEqual({ id: "u1" });
+    const refreshCalls = capturedRequests.filter((r) =>
+      r.url.includes("auth/refresh"),
+    );
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  /**
    * Verify that each concurrent 401 retries exactly once (no infinite loop).
    * Both requests should succeed after refresh; each request triggers at
    * most one refresh call (coordination may share or duplicate depending
