@@ -26,7 +26,7 @@
  */
 import type { ReactNode } from "react";
 import { ChevronDown, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import {
   Accordion,
   AccordionHeader,

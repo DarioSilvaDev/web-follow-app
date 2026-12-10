@@ -16,7 +16,7 @@
  */
 
 import { cloneElement, type ReactElement, type ReactNode } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 
 /** Props que este wrapper inyecta en el control (Input, Textarea, primitive). */

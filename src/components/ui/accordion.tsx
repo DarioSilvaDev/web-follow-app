@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 /**
  * shadcn-style wrapper over @base-ui/react/accordion (base-nova, NO Radix).
