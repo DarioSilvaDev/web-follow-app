@@ -222,6 +222,21 @@ function makeVehicle(plate = "ABC123") {
   };
 }
 
+function makeOwnerPhone(overrides: Record<string, unknown> = {}) {
+  return {
+    primary: {
+      areaCode: "336",
+      nationalNumber: "4687486",
+      source: "owner_contact",
+      recordedAt: "2026-10-15T12:00:00.000Z",
+    },
+    alternative: null,
+    staleForCurrentOwner: false,
+    currentOwnerSince: null,
+    ...overrides,
+  };
+}
+
 function makeServiceTypes() {
   return [
     { id: "st1", code: "maintenance", name: "Mantenimiento" },
@@ -328,7 +343,7 @@ async function fillRequiredDetails(user: User) {
     "Ruido en el motor",
   );
   await user.click(screen.getByRole("button", { name: /contacto/i }));
-  await user.click(screen.getByLabelText(/^no disponible$/i));
+  await user.click(screen.getByRole("radio", { name: /No disponible/i }));
   await user.click(
     screen.getByRole("button", { name: /datos de ingreso/i }),
   );
@@ -363,6 +378,226 @@ describe("Nueva atención page — check-in unificado (B-2)", () => {
     ).toBeInTheDocument();
     expect(mockLookup).not.toHaveBeenCalled();
     expect(screen.queryByTestId("vehicle-found")).not.toBeInTheDocument();
+  });
+
+  it("muestra el número registrado como opción preseleccionada con contexto", async () => {
+    const user = userEvent.setup();
+    selectWorkshop("w1");
+    mockLookup.mockResolvedValue({
+      ...makeVehicle(),
+      ownerPhone: makeOwnerPhone(),
+    });
+
+    renderPage();
+
+    await searchPlate(user, "abc123");
+    await screen.findByTestId("vehicle-found");
+    await user.click(
+      screen.getByRole("button", { name: /continuar con el check-in/i }),
+    );
+    await toggleSection(user, /contacto/i);
+
+    expect(await screen.findByRole("radio", { name: /Sí, sigue vigente/i })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(
+      screen.getByText(
+        /Encontramos un teléfono registrado anteriormente para este vehículo/i,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/\+54 336 4687486/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Registrado el 15\/10\/2026 · Último contacto registrado en el mostrador/),
+    ).toBeInTheDocument();
+    // Los inputs no se muestran hasta elegir «Otro número».
+    expect(screen.queryByLabelText(/código de área/i)).not.toBeInTheDocument();
+  });
+
+  it("permite alternar entre el número registrado y el del titular", async () => {
+    const user = userEvent.setup();
+    selectWorkshop("w1");
+    mockLookup.mockResolvedValue({
+      ...makeVehicle(),
+      ownerPhone: makeOwnerPhone({
+        alternative: {
+          areaCode: "11",
+          nationalNumber: "22681000",
+          source: "ownership_user",
+          recordedAt: "2026-11-16T00:00:00.000Z",
+        },
+      }),
+    });
+
+    renderPage();
+
+    await searchPlate(user, "abc123");
+    await screen.findByTestId("vehicle-found");
+    await user.click(
+      screen.getByRole("button", { name: /continuar con el check-in/i }),
+    );
+    await toggleSection(user, /contacto/i);
+
+    const keep = screen.getByRole("radio", { name: /Sí, sigue vigente/i });
+    const alternative = screen.getByRole("radio", {
+      name: /Usar este otro número/i,
+    });
+    expect(keep).toHaveAttribute("aria-checked", "true");
+
+    await user.click(alternative);
+    expect(alternative).toHaveAttribute("aria-checked", "true");
+    expect(keep).toHaveAttribute("aria-checked", "false");
+
+    await user.click(keep);
+    expect(keep).toHaveAttribute("aria-checked", "true");
+    expect(alternative).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByLabelText(/código de área/i)).not.toBeInTheDocument();
+  });
+
+  it("«Otro número» habilita los inputs en blanco y envía el número cargado sin confirmación", async () => {
+    const user = userEvent.setup();
+    selectWorkshop("w1");
+    mockCheckIn.mockResolvedValue(makeCheckInResult());
+    mockLookup.mockResolvedValue({
+      ...makeVehicle(),
+      ownerPhone: makeOwnerPhone(),
+    });
+
+    renderPage();
+
+    await searchPlate(user, "abc123");
+    await screen.findByTestId("vehicle-found");
+    await user.click(
+      screen.getByRole("button", { name: /continuar con el check-in/i }),
+    );
+    await toggleSection(user, /^datos de ingreso/i);
+    await screen.findByRole("option", { name: /Sucursal Norte/ });
+    await user.type(screen.getByLabelText(/kilometraje/i), "50000");
+
+    await toggleSection(user, /contacto/i);
+    await user.click(screen.getByRole("radio", { name: /Otro número/i }));
+    const area = await screen.findByLabelText(/código de área/i);
+    expect(area).toHaveValue("");
+    expect(screen.getByLabelText(/^número$/i)).toHaveValue("");
+    await user.type(area, "341");
+    await user.type(screen.getByLabelText(/^número$/i), "3750611");
+
+    await user.click(screen.getByRole("button", { name: /tipo de servicio/i }));
+    await user.click(screen.getByRole("button", { name: "Mantenimiento" }));
+    await user.click(screen.getByRole("button", { name: /observaciones/i }));
+    await user.type(
+      screen.getByLabelText(/motivo \/ queja del cliente/i),
+      "Ruido en el motor",
+    );
+    await submitCheckIn(user);
+
+    expect(
+      await screen.findByText(/Atención ingresada — ABC123/),
+    ).toBeInTheDocument();
+    expect(mockCheckIn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerPhone: { areaCode: "341", nationalNumber: "3750611" },
+      }),
+    );
+    expect(mockCheckIn.mock.calls[0][0]).not.toHaveProperty(
+      "ownerPhoneConfirmed",
+    );
+  });
+
+  it("envía ownerPhoneConfirmed cuando se mantiene el número sugerido (D-215)", async () => {
+    const user = userEvent.setup();
+    selectWorkshop("w1");
+    mockCheckIn.mockResolvedValue(makeCheckInResult());
+    mockLookup.mockResolvedValue({
+      ...makeVehicle(),
+      ownerPhone: makeOwnerPhone(),
+    });
+
+    renderPage();
+
+    await searchPlate(user, "abc123");
+    await screen.findByTestId("vehicle-found");
+    await user.click(
+      screen.getByRole("button", { name: /continuar con el check-in/i }),
+    );
+    await toggleSection(user, /^datos de ingreso/i);
+    await screen.findByRole("option", { name: /Sucursal Norte/ });
+    await user.type(screen.getByLabelText(/kilometraje/i), "50000");
+
+    await user.click(screen.getByRole("button", { name: /tipo de servicio/i }));
+    await user.click(screen.getByRole("button", { name: "Mantenimiento" }));
+    await user.click(screen.getByRole("button", { name: /observaciones/i }));
+    await user.type(
+      screen.getByLabelText(/motivo \/ queja del cliente/i),
+      "Ruido en el motor",
+    );
+    await submitCheckIn(user);
+
+    expect(await screen.findByText(/Atención ingresada — ABC123/)).toBeInTheDocument();
+    expect(mockCheckIn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerPhone: { areaCode: "336", nationalNumber: "4687486" },
+        ownerPhoneConfirmed: true,
+      }),
+    );
+  });
+
+  it("avisa cuando el contacto puede ser del propietario anterior", async () => {
+    const user = userEvent.setup();
+    selectWorkshop("w1");
+    mockLookup.mockResolvedValue({
+      ...makeVehicle(),
+      ownerPhone: makeOwnerPhone({
+        staleForCurrentOwner: true,
+        currentOwnerSince: "2026-11-16T12:00:00.000Z",
+      }),
+    });
+
+    renderPage();
+
+    await searchPlate(user, "abc123");
+    await screen.findByTestId("vehicle-found");
+    await user.click(
+      screen.getByRole("button", { name: /continuar con el check-in/i }),
+    );
+    await toggleSection(user, /contacto/i);
+
+    expect(
+      await screen.findByText(/El vehículo cambió de titular el 16\/11\/2026/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Este número puede ser del dueño anterior/i),
+    ).toBeInTheDocument();
+    // Sin alternativa, la preselección es «Otro número» (no el dato sospechoso).
+    expect(screen.getByRole("radio", { name: /Otro número/i })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("sin contacto previo arranca en «Otro número» con los inputs vacíos", async () => {
+    const user = userEvent.setup();
+    selectWorkshop("w1");
+    mockLookup.mockResolvedValue(makeVehicle());
+
+    renderPage();
+
+    await searchPlate(user, "abc123");
+    await screen.findByTestId("vehicle-found");
+    await user.click(
+      screen.getByRole("button", { name: /continuar con el check-in/i }),
+    );
+    await toggleSection(user, /contacto/i);
+
+    expect(screen.getByRole("radio", { name: /Otro número/i })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(await screen.findByLabelText(/código de área/i)).toHaveValue("");
+    expect(screen.getByLabelText(/^número$/i)).toHaveValue("");
+    expect(
+      screen.queryByText(/Encontramos un teléfono registrado anteriormente/i),
+    ).not.toBeInTheDocument();
   });
 
   it("rama reutilizar: confirma el vehículo y hace check-in por patente", async () => {
@@ -799,7 +1034,7 @@ describe("Nueva atención page — check-in unificado (B-2)", () => {
       "Ruido en el motor",
     );
     await user.click(screen.getByRole("button", { name: /contacto/i }));
-    await user.click(screen.getByLabelText(/^no disponible$/i));
+    await user.click(screen.getByRole("radio", { name: /No disponible/i }));
     await user.click(
       screen.getByRole("button", { name: /datos de ingreso/i }),
     );
@@ -889,9 +1124,9 @@ describe("Nueva atención page — check-in unificado (B-2)", () => {
     ).toBeInTheDocument();
     expect(mockCheckIn).not.toHaveBeenCalled();
 
-    // "No disponible" deshabilita el par y omite `ownerPhone`.
-    await user.click(screen.getByLabelText(/^no disponible$/i));
-    expect(screen.getByLabelText(/código de área/i)).toBeDisabled();
+    // "No disponible" oculta el par y omite `ownerPhone`.
+    await user.click(screen.getByRole("radio", { name: /No disponible/i }));
+    expect(screen.queryByLabelText(/código de área/i)).not.toBeInTheDocument();
 
     await submitCheckIn(user);
     await screen.findByText(/Atención ingresada — ABC123/);

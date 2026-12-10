@@ -32,7 +32,7 @@ import { useActiveContext } from "@/hooks/use-active-context";
 import { useAuth } from "@/hooks/use-auth";
 import { careEpisodeApi } from "@/lib/api";
 import { formatDateOnly } from "@/lib/format-date";
-import { vehicleKeys } from "@/lib/query-keys";
+import { careEpisodeKeys, vehicleKeys } from "@/lib/query-keys";
 import type { CareEpisodeVerificationItem } from "@/types/care-episode";
 
 // ---------------------------------------------------------------------------
@@ -96,7 +96,7 @@ export default function VerificationsPage() {
 
   // ── Cola de verificaciones (RF-4: source=owner + unverified + ctx) ───────
   const itemsQuery = useQuery({
-    queryKey: ["care-episode-verifications", workshopId],
+    queryKey: careEpisodeKeys.verifications(workshopId),
     queryFn: () => careEpisodeApi.getCareEpisodeVerifications(),
     enabled: workshopId !== null,
     retry: false,
@@ -168,12 +168,12 @@ export default function VerificationsPage() {
       // muestran el estado de verificación.
       await Promise.allSettled([
         queryClient.invalidateQueries({
-          queryKey: ["care-episode-verifications"],
+          queryKey: careEpisodeKeys.verificationsAll(),
         }),
-        queryClient.invalidateQueries({ queryKey: ["care-episode-list"] }),
-        queryClient.invalidateQueries({ queryKey: ["care-episode"] }),
+        queryClient.invalidateQueries({ queryKey: careEpisodeKeys.listAll() }),
+        queryClient.invalidateQueries({ queryKey: careEpisodeKeys.all }),
         queryClient.invalidateQueries({
-          queryKey: [...vehicleKeys.detail(item.vehicleId), "history"],
+          queryKey: vehicleKeys.history(item.vehicleId),
         }),
       ]);
     } catch (error) {

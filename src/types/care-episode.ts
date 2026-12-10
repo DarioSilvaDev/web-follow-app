@@ -41,6 +41,30 @@ export type CareEpisodeSource = "workshop" | "owner";
  */
 export type CareEpisodeVerification = "unverified" | "verified" | "rejected";
 
+/** Origen del número sugerido por el lookup. */
+export type OwnerPhoneSource = "owner_contact" | "ownership_user";
+
+/** Sugerencia de celular con contexto (origen + fecha del registro). */
+export interface OwnerPhoneSuggestion {
+  areaCode: string | null;
+  nationalNumber: string | null;
+  source: OwnerPhoneSource;
+  /** ISO del registro que originó el dato. */
+  recordedAt: string | null;
+}
+
+/**
+ * Precarga del celular del propietario. `staleForCurrentOwner` avisa que el
+ * contacto del mostrador es anterior al inicio de la titularidad vigente, así
+ * que el número podría pertenecer al dueño anterior.
+ */
+export interface OwnerPhoneLookup {
+  primary: OwnerPhoneSuggestion | null;
+  alternative: OwnerPhoneSuggestion | null;
+  staleForCurrentOwner: boolean;
+  currentOwnerSince: string | null;
+}
+
 /** GET /api/care-episodes/lookup?plate= → vehículo para el check-in. */
 export interface CareEpisodeLookupVehicle {
   id: string;
@@ -50,6 +74,8 @@ export interface CareEpisodeLookupVehicle {
   version: string | null;
   manufactureYear: number | null;
   modelYear: number | null;
+  /** Sugerencia contextual; el taller siempre puede corregirla o marcar "No disponible". */
+  ownerPhone?: OwnerPhoneLookup | null;
 }
 
 /**
@@ -109,6 +135,8 @@ export interface CheckInInput {
   serviceTypeIds?: string[];
   customServiceLabel?: string;
   ownerPhone?: CheckInOwnerPhoneInput;
+  /** D-215: el taller confirma explícitamente que el celular es del titular vigente. */
+  ownerPhoneConfirmed?: boolean;
 }
 
 /** Estado del contacto activo del propietario (`VehicleContactStatus` Prisma). */

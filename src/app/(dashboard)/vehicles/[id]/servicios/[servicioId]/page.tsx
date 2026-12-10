@@ -19,7 +19,7 @@ import {
   SearchX,
   Wrench,
 } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -56,7 +56,7 @@ import {
   removalReasonRequired,
 } from "@/lib/care-episode-permissions";
 import { formatDateOnly } from "@/lib/format-date";
-import { vehicleKeys } from "@/lib/query-keys";
+import { careEpisodeKeys, vehicleKeys } from "@/lib/query-keys";
 import type {
   CareEpisodeAttachment,
   CloseCareEpisodeInput,
@@ -105,10 +105,10 @@ export default function CareEpisodeDetailPage() {
   const queryClient = useQueryClient();
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["care-episode", servicioId] });
+    queryClient.invalidateQueries({ queryKey: careEpisodeKeys.detail(servicioId) });
 
   const detailQuery = useQuery({
-    queryKey: ["care-episode", servicioId],
+    queryKey: careEpisodeKeys.detail(servicioId),
     queryFn: () =>
       careEpisodeApi.getCareEpisodeDetail(servicioId, { signed: true }),
     retry: false,
@@ -183,11 +183,11 @@ export default function CareEpisodeDetailPage() {
       if (response.data.mileageOutlier) setCloseOutlierNotice(true);
       await Promise.allSettled([
         queryClient.invalidateQueries({
-          queryKey: ["care-episode", servicioId],
+          queryKey: careEpisodeKeys.detail(servicioId),
         }),
-        queryClient.invalidateQueries({ queryKey: ["care-episode-list"] }),
+        queryClient.invalidateQueries({ queryKey: careEpisodeKeys.listAll() }),
         queryClient.invalidateQueries({
-          queryKey: [...vehicleKeys.detail(vehicleId), "history"],
+          queryKey: vehicleKeys.history(vehicleId),
         }),
       ]);
     },
@@ -420,7 +420,7 @@ export default function CareEpisodeDetailPage() {
             <InfoField
               icon={CalendarDays}
               label="Fecha del servicio"
-              value={formatDateOnly(detail.serviceDate)}
+              value={formatDateOnly(detail.serviceDate || detail.createdAt)}
             />
             <InfoField icon={Gauge} label="Kilometraje" value={mileageLabel} />
             <InfoField icon={Car} label="Vehículo" value={vehicleLabel} />
@@ -484,7 +484,10 @@ export default function CareEpisodeDetailPage() {
                 typeScale.meta,
               )}
             >
-              <ClipboardList className="size-[18px] shrink-0" aria-hidden="true" />
+              <ClipboardList
+                className="size-[18px] shrink-0"
+                aria-hidden="true"
+              />
               Diagnóstico / resumen
             </p>
             <p
