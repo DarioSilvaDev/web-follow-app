@@ -288,6 +288,118 @@ describe("API client — refresh interceptor", () => {
   });
 });
 
+// ── Refresh fallido: rechazo controlado ─────────────────────────────────────
+
+/**
+ * Cuando el refresh compartido falla, la request original debe RECHAZAR con el
+ * 401 original (nunca resolver `undefined` por `ky.stop`) y no reintentarse de
+ * más. Los waiters concurrentes comparten un único POST /auth/refresh.
+ */
+describe("API client — refresh fallido", () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+  let capturedRequests: Array<{ url: string; method: string }>;
+
+  beforeEach(() => {
+    capturedRequests = [];
+    vi.resetModules();
+
+    fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { url, method } = extractFetchInfo(input, init);
+      capturedRequests.push({ url, method });
+      return makeResponse(200, { data: "ok" });
+    });
+
+    vi.stubGlobal("fetch", fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("rechaza con el 401 original y no reintenta el endpoint", async () => {
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+        if (url.includes("auth/refresh")) {
+          return makeResponse(401, { message: "refresh inválido" });
+        }
+        return makeResponse(401, {
+          message: "El token de acceso expiró o es inválido",
+          code: "ACCESS_TOKEN_EXPIRED",
+        });
+      },
+    );
+
+    const { authApi } = await import("@/lib/api");
+
+    await expect(authApi.me()).rejects.toMatchObject({ status: 401 });
+
+    const meCalls = capturedRequests.filter((r) => r.url.includes("auth/me"));
+    const refreshCalls = capturedRequests.filter((r) =>
+      r.url.includes("auth/refresh"),
+    );
+    expect(meCalls).toHaveLength(1);
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it("dos 401 concurrentes comparten UN refresh; si falla, ambos rechazan", async () => {
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+        if (url.includes("auth/refresh")) {
+          // Mantiene el refresh en vuelo mientras llega el segundo 401.
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return makeResponse(401, { message: "refresh inválido" });
+        }
+        return makeResponse(401, {
+          message: "El token de acceso expiró o es inválido",
+          code: "ACCESS_TOKEN_EXPIRED",
+        });
+      },
+    );
+
+    const { api } = await import("@/lib/api");
+
+    const results = await Promise.allSettled([
+      api.get("vehicles").json(),
+      api.get("workshops").json(),
+    ]);
+
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    // Ninguno resuelve undefined: ambos rechazan con el HTTPError 401.
+    for (const result of results) {
+      expect(
+        (result as PromiseRejectedResult).reason,
+      ).toMatchObject({ response: { status: 401 } });
+    }
+
+    const refreshCalls = capturedRequests.filter((r) =>
+      r.url.includes("auth/refresh"),
+    );
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it("un 401 de endpoint público rechaza con el 401 (no resuelve undefined)", async () => {
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+        return makeResponse(401, { message: "token inválido" });
+      },
+    );
+
+    const { authApi } = await import("@/lib/api");
+
+    // Contrato documentado: 401 en validate → { valid: false }, no TypeError.
+    await expect(authApi.validateResetToken("tok")).resolves.toEqual({
+      valid: false,
+    });
+  });
+});
+
 // ── Active context headers (F-020 / RF-3) ──────────────────────────────────
 
 /**

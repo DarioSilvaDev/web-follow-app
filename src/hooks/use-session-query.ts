@@ -2,6 +2,7 @@
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";
+import { errorStatus } from "@/lib/api-error";
 import { SESSION_GC_TIME, SESSION_STALE_TIME } from "@/lib/constants";
 import type { SessionUser } from "@/types/auth";
 
@@ -27,9 +28,11 @@ export function sessionQueryOptions() {
     refetchOnWindowFocus: false,
     // Los 4xx (p. ej. 401) no se reintentan: lib/api.ts ya maneja el
     // refresh/retry del 401. Solo un error de red merece un segundo intento.
+    // `errorStatus` cubre las dos formas de error que circulan: el ApiError
+    // mapeado por toApiError ({ status }) y el HTTPError crudo de ky
+    // (response.status).
     retry: (failureCount, error) => {
-      const status = (error as { response?: { status?: number } } | null)
-        ?.response?.status;
+      const status = errorStatus(error);
       if (typeof status === "number" && status >= 400 && status < 500) {
         return false;
       }

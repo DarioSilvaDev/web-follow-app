@@ -277,13 +277,17 @@ export const api = ky.create({
     ],
     beforeRetry: [
       async ({ error, retryCount }) => {
-        // Only handle 401 on first retry — never on refresh itself
-        if (
-          retryCount !== 1 ||
-          !isHTTPError(error) ||
-          error.response.status !== 401
-        ) {
+        // Solo los 401 se resuelven acá. Otros errores reintentables (red)
+        // conservan el corte previo.
+        if (!isHTTPError(error) || error.response.status !== 401) {
           return ky.stop;
+        }
+
+        // Segundo 401 (retry ya consumido): se RELANZA el error original.
+        // `ky.stop` resolvería la promesa con `undefined` y el caller
+        // recibiría un TypeError al parsear la respuesta.
+        if (retryCount !== 1) {
+          throw error;
         }
 
         // Contrato backend (D-025): AUTH_REQUIRED = no hay artefacto de
@@ -302,65 +306,72 @@ export const api = ky.create({
         }
 
         // Skip refresh for public auth endpoints
-        try {
-          const url = new URL(error.request.url);
-          const path = url.pathname;
-          const relativePath = path.replace(
-            apiBasePathname().replace(/\/$/, "") + "/",
-            "",
-          );
-          const publicEndpoints = [
-            "auth/login",
-            "auth/refresh",
-            "auth/logout",
-            "auth/forgot-password",
-            "auth/reset-password",
-            "auth/reset-password/validate",
-            "auth/register",
-            "auth/verify-email",
-          ];
-          if (publicEndpoints.some((ep) => relativePath.startsWith(ep))) {
-            return ky.stop;
-          }
-          // Wizard público de invitación (onboarding de concesionaria y de
-          // taller, D-106): el GET de validación es PÚBLICO y NUNCA debe
-          // disparar el refresh 401 (contrato: token inválido/vencido/usado →
-          // 404/400/409, jamás 401). El claim POST (auth opcional por cookie)
-          // sí puede devolver 401 AUTH_REQUIRED y en ese caso el refresh sí
-          // corresponde.
-          const isInvitationPreviewGet =
-            error.request.method === "GET" &&
-            (relativePath.startsWith("dealerships/wizard/invitations") ||
-              relativePath.startsWith("workshops/wizard/invitations") ||
-              relativePath.startsWith("users/wizard/invitations"));
-          if (isInvitationPreviewGet) {
-            return ky.stop;
-          }
-          // Reclamo de vehículo — API pública (F-1): los GET (bootstrap y
-          // challenge) son PÚBLICOS y jamás devuelven 401 (invalid/expired →
-          // 404/410). No deben disparar el refresh 401. El POST commit SÍ
-          // puede devolver 401 AUTH_REQUIRED (requiere sesión) o
-          // TICKET_EXPIRED; en ese caso el refresh corresponde.
-          const isPublicClaimGet =
-            error.request.method === "GET" &&
-            relativePath.startsWith("vehicle-claims/public/");
-          if (isPublicClaimGet) {
-            return ky.stop;
-          }
-        } catch {
-          // If URL parsing fails, allow refresh attempt
+        const relativePath = apiRelativePath(error.request.url);
+        const publicEndpoints = [
+          "auth/login",
+          "auth/refresh",
+          "auth/logout",
+          "auth/forgot-password",
+          "auth/reset-password",
+          "auth/reset-password/validate",
+          "auth/register",
+          "auth/verify-email",
+        ];
+        if (publicEndpoints.some((ep) => relativePath.startsWith(ep))) {
+          // No refrescar. Se RELANZA el 401 (no `ky.stop`: resolvería
+          // undefined y rompería el contrato del caller, p. ej.
+          // validateResetToken 401 → { valid: false }).
+          throw error;
+        }
+        // Wizard público de invitación (onboarding de concesionaria y de
+        // taller, D-106): el GET de validación es PÚBLICO y NUNCA debe
+        // disparar el refresh 401 (contrato: token inválido/vencido/usado →
+        // 404/400/409, jamás 401). El claim POST (auth opcional por cookie)
+        // sí puede devolver 401 AUTH_REQUIRED y en ese caso el refresh sí
+        // corresponde.
+        const isInvitationPreviewGet =
+          error.request.method === "GET" &&
+          (relativePath.startsWith("dealerships/wizard/invitations") ||
+            relativePath.startsWith("workshops/wizard/invitations") ||
+            relativePath.startsWith("users/wizard/invitations"));
+        if (isInvitationPreviewGet) {
+          throw error;
+        }
+        // Reclamo de vehículo — API pública (F-1): los GET (bootstrap y
+        // challenge) son PÚBLICOS y jamás devuelven 401 (invalid/expired →
+        // 404/410). No deben disparar el refresh 401. El POST commit SÍ
+        // puede devolver 401 AUTH_REQUIRED (requiere sesión) o
+        // TICKET_EXPIRED; en ese caso el refresh corresponde.
+        const isPublicClaimGet =
+          error.request.method === "GET" &&
+          relativePath.startsWith("vehicle-claims/public/");
+        if (isPublicClaimGet) {
+          throw error;
         }
 
         // Coordinate concurrent refreshes — only one refresh at a time
         if (isRefreshing && refreshPromise) {
-          await refreshPromise;
+          try {
+            await refreshPromise;
+          } catch {
+            // El refresh compartido falló: todos los waiters propagan el
+            // 401 original (mismo contrato que el owner).
+            throw error;
+          }
           return; // Continue retry with updated cookies
         }
 
         isRefreshing = true;
         refreshPromise = api
           .post("auth/refresh")
-          .then(() => {})
+          .then((response) => {
+            // Defensa: si un hook corta el flujo con `ky.stop`, ky resuelve
+            // con `undefined` en vez de rechazar. Un refresh sin respuesta
+            // NUNCA es éxito: se rechaza con el 401 original.
+            if (!response) {
+              throw error;
+            }
+          })
           .catch((refreshError: unknown) => {
             // Refresh failed → propagate error to stop retry
             throw refreshError;
