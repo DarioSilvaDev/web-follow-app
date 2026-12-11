@@ -107,8 +107,7 @@ export default function AdminUsersPage() {
         q: effectiveQuery,
         status: statusFilter === "all" ? undefined : statusFilter,
         role: roleFilter === "all" ? undefined : roleFilter,
-        membership:
-          membershipFilter === "all" ? undefined : membershipFilter,
+        membership: membershipFilter === "all" ? undefined : membershipFilter,
       }),
     retry: false,
   });
@@ -239,7 +238,7 @@ export default function AdminUsersPage() {
           </Select>
         </div>
         <p className="pb-1 text-xs text-muted-foreground">
-          Orden: pendientes primero (server-side)
+          Orden: pendientes primero
         </p>
       </div>
 
@@ -303,13 +302,22 @@ export default function AdminUsersPage() {
                   <th scope="col" className="px-3 py-2.5 font-medium">
                     Roles
                   </th>
-                  <th scope="col" className="px-3 py-2.5 text-center font-medium">
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 text-center font-medium"
+                  >
                     Talleres
                   </th>
-                  <th scope="col" className="px-3 py-2.5 text-center font-medium">
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 text-center font-medium"
+                  >
                     Concesionarias
                   </th>
-                  <th scope="col" className="px-3 py-2.5 text-center font-medium">
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 text-center font-medium"
+                  >
                     Vehículos
                   </th>
                 </tr>

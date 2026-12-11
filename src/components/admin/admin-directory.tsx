@@ -39,7 +39,7 @@ export function AdminDirectoryStatusFilter({
   onChange,
   allLabel,
   activeLabel,
-  helper = "Orden: pendientes primero (server-side)",
+  helper = "Orden: pendientes primero",
 }: AdminDirectoryStatusFilterProps) {
   return (
     <div className="flex items-center gap-3">
