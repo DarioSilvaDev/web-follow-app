@@ -227,7 +227,7 @@ function DashboardContent({ user }: { user: SessionUser }) {
               vehicle={detailQuery.data}
               careEpisodes={
                 historyStatus === "success"
-                  ? historyQuery.data?.careEpisodes
+                  ? historyQuery.data?.careEpisodes.data
                   : undefined
               }
               registerCareHref={registerCareHref}
@@ -244,7 +244,7 @@ function DashboardContent({ user }: { user: SessionUser }) {
                 historyStatus={historyStatus}
                 careEpisodes={
                   historyStatus === "success"
-                    ? historyQuery.data?.careEpisodes
+                    ? historyQuery.data?.careEpisodes.data
                     : undefined
                 }
               />

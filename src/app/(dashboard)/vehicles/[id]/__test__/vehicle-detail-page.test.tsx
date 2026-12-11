@@ -218,11 +218,15 @@ beforeEach(async () => {
     { value: "VTV", label: "VTV — Verificación Técnica Vehicular" },
   ]);
   // F-014: default history is empty; the section renders "Sin eventos registrados".
+  const emptyPage = {
+    data: [],
+    meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+  };
   mockGetVehicleHistory.mockResolvedValue({
-    transfers: [],
-    mileages: [],
-    ownerships: [],
-    careEpisodes: [],
+    transfers: emptyPage,
+    mileages: emptyPage,
+    ownerships: emptyPage,
+    careEpisodes: emptyPage,
   });
   // Dynamic import ensures mocks are resolved first
   const mod = await import("@/app/(dashboard)/vehicles/[id]/page");

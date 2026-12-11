@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { ArrowRight, ArrowRightLeft, Store, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +12,7 @@ import { useActiveContext } from "@/hooks/use-active-context";
 import { vehicleApi } from "@/lib/api";
 import { errorStatus } from "@/lib/api-error";
 import { MEDIA_STALE_TIME } from "@/lib/constants";
+import { combinedPageMeta } from "@/lib/pagination";
 import { activeConsignmentDealership } from "@/lib/consignment";
 import { vehicleKeys } from "@/lib/query-keys";
 import { isVehicleOwner } from "@/lib/vehicle-ownership";
@@ -40,6 +41,9 @@ export default function VehicleDetailPage() {
   const activeContext = useActiveContext();
   const queryClient = useQueryClient();
   const [transferOpen, setTransferOpen] = useState(false);
+  // El historial es paginado: una página para las 4 fuentes (contrato del
+  // backend). El paginador vive en HistorySection.
+  const [historyPage, setHistoryPage] = useState(1);
 
   // F-013 §5: 3 llamadas en paralelo (edición también usa ["vehicle", id]).
   const vehicleQuery = useQuery({
@@ -66,10 +70,33 @@ export default function VehicleDetailPage() {
 
   // F-014 §5: 4ª llamada en paralelo (no bloquea la carga inicial del ficha).
   const historyQuery = useQuery({
-    queryKey: vehicleKeys.history(id),
-    queryFn: () => vehicleApi.getVehicleHistory(id),
+    queryKey: vehicleKeys.history(id, historyPage),
+    queryFn: () =>
+      vehicleApi.getVehicleHistory(id, { page: historyPage, limit: 20 }),
     retry: false,
+    // Cambio de página: se conserva la anterior mientras llega la nueva.
+    placeholderData: keepPreviousData,
   });
+
+  // Página fuera de rango (p. ej. tras una baja): el backend responde
+  // data: [] con meta coherente, así que se corrige a la última válida.
+  // Ajuste de estado durante el render (patrón usado en atenciones): tras el
+  // set la condición deja de cumplirse, sin loop.
+  const historyMeta = historyQuery.data
+    ? combinedPageMeta([
+        historyQuery.data.transfers,
+        historyQuery.data.mileages,
+        historyQuery.data.ownerships,
+        historyQuery.data.careEpisodes,
+      ])
+    : undefined;
+  if (
+    historyMeta &&
+    historyMeta.totalPages > 0 &&
+    historyPage > historyMeta.totalPages
+  ) {
+    setHistoryPage(historyMeta.totalPages);
+  }
 
   // Loading: ficha aún no disponible → skeleton (no spinner centrado).
   if (vehicleQuery.isLoading) {
@@ -278,12 +305,15 @@ export default function VehicleDetailPage() {
         history={historyQuery.data}
         isLoading={historyQuery.isLoading}
         isError={historyQuery.isError}
+        isFetching={historyQuery.isFetching}
         refetch={() =>
           queryClient.invalidateQueries({
             queryKey: vehicleKeys.history(vehicle.id),
           })
         }
         vehicleId={vehicle.id}
+        page={historyPage}
+        onPageChange={setHistoryPage}
       />
     </div>
   );
