@@ -2,6 +2,8 @@ import ky, { HTTPError, isHTTPError } from "ky";
 import { API_BASE_URL, apiBasePathname } from "@/lib/api-url";
 import { clearActiveContext, getActiveContext } from "@/lib/active-context";
 import { emitForbidden } from "@/lib/session-events";
+import { toPage } from "@/lib/pagination";
+import type { PageQuery } from "@/types/pagination";
 import type { SessionUser } from "@/types/auth";
 import type {
   CareEpisode,
@@ -26,6 +28,7 @@ import type {
   CreateDealershipInput,
   UpdateDealershipInput,
   Dealership,
+  DealershipExhibitionResponse,
   DealershipExhibitionVehicle,
   DealershipInvitation,
   DealershipListResponse,
@@ -106,6 +109,7 @@ import type {
   VehicleBrand,
   VehicleDocument,
   VehicleDocumentTypeOption,
+  VehicleHistoryRawResponse,
   VehicleHistoryResponse,
   VehicleListResponse,
   VehicleMileage,
@@ -113,6 +117,7 @@ import type {
   VehiclePhoto,
   VehicleTransferListItem,
   VehicleTransferRow,
+  VehicleTransfersResponse,
   TransferQrAcceptResult,
   TransferQrPreview,
   TransferQrRevokeResult,
@@ -872,11 +877,28 @@ export const vehicleApi = {
   // F-014 — Vehicle history / timeline (GET :id/history, read-only)
   // -----------------------------------------------------------------------
 
-  /** GET vehicles/:id/history → { transfers, mileages, ownerships } (F-014 / D-052). */
-  getVehicleHistory: (vehicleId: string) =>
+  /**
+   * GET vehicles/:id/history?page&limit → 4 fuentes paginadas
+   * (`{ transfers, mileages, ownerships, careEpisodes }`, cada una
+   * `{ data, meta }`). La misma página aplica a las cuatro (F-014 / D-052).
+   */
+  getVehicleHistory: (
+    vehicleId: string,
+    { page = 1, limit = 20 }: PageQuery = {},
+  ) =>
     api
-      .get(`vehicles/${vehicleId}/history`)
-      .json<VehicleHistoryResponse>()
+      .get(`vehicles/${vehicleId}/history`, {
+        searchParams: { page, limit },
+      })
+      .json<VehicleHistoryRawResponse>()
+      .then(
+        (raw): VehicleHistoryResponse => ({
+          transfers: toPage(raw.transfers),
+          mileages: toPage(raw.mileages),
+          ownerships: toPage(raw.ownerships),
+          careEpisodes: toPage(raw.careEpisodes),
+        }),
+      )
       .catch(toApiError),
 
   // -----------------------------------------------------------------------
@@ -888,18 +910,20 @@ export const vehicleApi = {
   // que la UI no muestre PII ni dependa del lado presente.
   // -----------------------------------------------------------------------
 
-  /** GET vehicles/transfers/incoming → transferencias dirigidas al usuario actual. */
-  listIncomingTransfers: () =>
+  /** GET vehicles/transfers/incoming?page&limit → transferencias dirigidas al usuario actual. */
+  listIncomingTransfers: ({ page = 1, limit = 20 }: PageQuery = {}) =>
     api
-      .get("vehicles/transfers/incoming")
-      .json<VehicleTransferListItem[]>()
+      .get("vehicles/transfers/incoming", { searchParams: { page, limit } })
+      .json<VehicleTransfersResponse | VehicleTransferListItem[]>()
+      .then((res) => toPage(res))
       .catch(toApiError),
 
-  /** GET vehicles/transfers/outgoing → transferencias iniciadas por el usuario actual. */
-  listOutgoingTransfers: () =>
+  /** GET vehicles/transfers/outgoing?page&limit → transferencias iniciadas por el usuario actual. */
+  listOutgoingTransfers: ({ page = 1, limit = 20 }: PageQuery = {}) =>
     api
-      .get("vehicles/transfers/outgoing")
-      .json<VehicleTransferListItem[]>()
+      .get("vehicles/transfers/outgoing", { searchParams: { page, limit } })
+      .json<VehicleTransfersResponse | VehicleTransferListItem[]>()
+      .then((res) => toPage(res))
       .catch(toApiError),
 
   /**
@@ -1572,11 +1596,12 @@ export const dealershipApi = {
       .json<Dealership>()
       .catch(toApiError),
 
-  /** GET /dealerships/:id/vehicles → vehículos en exhibición (panel). */
-  listVehicles: (id: string) =>
+  /** GET /dealerships/:id/vehicles?page&limit → vehículos en exhibición (panel). */
+  listVehicles: (id: string, { page = 1, limit = 20 }: PageQuery = {}) =>
     api
-      .get(`dealerships/${id}/vehicles`)
-      .json<DealershipExhibitionVehicle[]>()
+      .get(`dealerships/${id}/vehicles`, { searchParams: { page, limit } })
+      .json<DealershipExhibitionResponse | DealershipExhibitionVehicle[]>()
+      .then((res) => toPage(res))
       .catch(toApiError),
 
   /** GET /dealerships/:id/members → miembros (espejo workshops). */

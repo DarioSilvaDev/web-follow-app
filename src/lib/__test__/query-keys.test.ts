@@ -59,11 +59,24 @@ describe("vehicleKeys", () => {
       "vehicles",
       "dealership",
       "d1",
+      1,
+    ]);
+    expect(vehicleKeys.dealershipExhibition("d1", 3)).toEqual([
+      "vehicles",
+      "dealership",
+      "d1",
+      3,
     ]);
 
     expect(vehicleKeys.detailAll()).toEqual(["vehicle"]);
     expect(vehicleKeys.detail("v1")).toEqual(["vehicle", "v1"]);
     expect(vehicleKeys.history("v1")).toEqual(["vehicle", "v1", "history"]);
+    expect(vehicleKeys.history("v1", 2)).toEqual([
+      "vehicle",
+      "v1",
+      "history",
+      2,
+    ]);
     expect(vehicleKeys.photos("v1")).toEqual(["vehicle", "v1", "photos"]);
     expect(vehicleKeys.documents("v1")).toEqual(["vehicle", "v1", "documents"]);
   });
@@ -256,8 +269,9 @@ describe("reclamos, transferencias y perfil", () => {
 
   it("transferKeys y profileKeys", () => {
     expect(transferKeys.all).toEqual(["transfers"]);
-    expect(transferKeys.incoming()).toEqual(["transfers", "incoming"]);
-    expect(transferKeys.outgoing()).toEqual(["transfers", "outgoing"]);
+    expect(transferKeys.incoming()).toEqual(["transfers", "incoming", 1]);
+    expect(transferKeys.incoming(2)).toEqual(["transfers", "incoming", 2]);
+    expect(transferKeys.outgoing()).toEqual(["transfers", "outgoing", 1]);
     expect(profileKeys.alias()).toEqual(["my-alias"]);
   });
 });

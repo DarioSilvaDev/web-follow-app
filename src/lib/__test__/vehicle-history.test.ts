@@ -10,9 +10,22 @@ import { latestEpisodeMileage, mergeHistory } from "@/lib/vehicle-history";
 import type {
   VehicleCareEpisode,
   VehicleHistoryResponse,
+  VehicleMileage,
   VehicleOwnership,
   VehicleTransfer,
 } from "@/types/vehicle";
+
+function pageOf<T>(data: T[]) {
+  return {
+    data,
+    meta: {
+      total: data.length,
+      page: 1,
+      limit: 20,
+      totalPages: data.length > 0 ? 1 : 0,
+    },
+  };
+}
 
 function makeTransfer(overrides: Partial<VehicleTransfer> = {}): VehicleTransfer {
   return {
@@ -45,14 +58,18 @@ function makeOwnership(overrides: Partial<VehicleOwnership> = {}): VehicleOwners
 }
 
 function makeHistory(
-  overrides: Partial<VehicleHistoryResponse> = {},
+  overrides: Partial<{
+    transfers: VehicleTransfer[];
+    mileages: VehicleMileage[];
+    ownerships: VehicleOwnership[];
+    careEpisodes: VehicleCareEpisode[];
+  }> = {},
 ): VehicleHistoryResponse {
   return {
-    transfers: [],
-    mileages: [],
-    ownerships: [],
-    careEpisodes: [],
-    ...overrides,
+    transfers: pageOf(overrides.transfers ?? []),
+    mileages: pageOf(overrides.mileages ?? []),
+    ownerships: pageOf(overrides.ownerships ?? []),
+    careEpisodes: pageOf(overrides.careEpisodes ?? []),
   };
 }
 
@@ -539,9 +556,9 @@ describe("mergeHistory — care episodes (iteración 2-3)", () => {
 
   it("careEpisodes ausente en runtime (backend viejo) → [] defensivo sin romper", () => {
     const entries = mergeHistory({
-      transfers: [],
-      mileages: [],
-      ownerships: [],
+      transfers: pageOf([]),
+      mileages: pageOf([]),
+      ownerships: pageOf([]),
     } as unknown as VehicleHistoryResponse);
 
     expect(entries).toEqual([]);

@@ -53,9 +53,10 @@ export const vehicleKeys = {
   /**
    * Exhibición de una concesionaria (`/dealerships/:id/vehicles`).
    * Jerárquica bajo `["vehicles"]` para que `vehicleKeys.all` la cubra.
+   * Incluye la página: el endpoint es paginado ({ data, meta }).
    */
-  dealershipExhibition: (dealershipId: string) =>
-    [...vehicleKeys.all, "dealership", dealershipId] as const,
+  dealershipExhibition: (dealershipId: string, page = 1) =>
+    [...vehicleKeys.all, "dealership", dealershipId, page] as const,
 
   /** Prefijo de la entidad individual (matchea detail y sus sub-claves). */
   detailAll: () => ["vehicle"] as const,
@@ -64,8 +65,10 @@ export const vehicleKeys = {
   detail: (vehicleId: string) => ["vehicle", vehicleId] as const,
 
   /** Sub-claves de la ficha individual (misma entidad, vistas distintas). */
-  history: (vehicleId: string) =>
-    [...vehicleKeys.detail(vehicleId), "history"] as const,
+  history: (vehicleId: string, page?: number) =>
+    page === undefined
+      ? ([...vehicleKeys.detail(vehicleId), "history"] as const)
+      : ([...vehicleKeys.detail(vehicleId), "history", page] as const),
   photos: (vehicleId: string) =>
     [...vehicleKeys.detail(vehicleId), "photos"] as const,
   documents: (vehicleId: string) =>
@@ -304,8 +307,8 @@ export const vehicleClaimKeys = {
 
 export const transferKeys = {
   all: ["transfers"] as const,
-  incoming: () => ["transfers", "incoming"] as const,
-  outgoing: () => ["transfers", "outgoing"] as const,
+  incoming: (page = 1) => ["transfers", "incoming", page] as const,
+  outgoing: (page = 1) => ["transfers", "outgoing", page] as const,
 } as const;
 
 /** Query keys del perfil propio. */

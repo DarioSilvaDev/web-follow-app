@@ -24,6 +24,8 @@
  * lo que consume la UI de esta iteración (F-021+ ampliará).
  */
 
+import type { PageMeta, Paginated } from "./pagination";
+
 /**
  * Origen del episodio (D-063: fijo e inmutable en la creación). Valores reales
  * del enum Prisma (minúsculas): `workshop` (flujo F-020) / `owner` (ruta
@@ -514,15 +516,7 @@ export interface CareEpisodeListItem {
 }
 
 /** Envelope meta, idéntico al patrón admin/vehicles. */
-export interface CareEpisodeListMeta {
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
+export type CareEpisodeListMeta = PageMeta;
 
 /** GET /api/care-episodes → { data, meta }. */
-export interface CareEpisodeListResponse {
-  data: CareEpisodeListItem[];
-  meta: CareEpisodeListMeta;
-}
+export type CareEpisodeListResponse = Paginated<CareEpisodeListItem>;

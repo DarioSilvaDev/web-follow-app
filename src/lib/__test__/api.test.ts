@@ -1082,12 +1082,21 @@ describe("API client — vehicleApi", () => {
 
   // ── F-014: Vehicle history ───────────────────────────────────────────────
 
-  it("getVehicleHistory GETs the history route and parses the 4-source response (F-014 + 2-3)", async () => {
+  it("getVehicleHistory GETs the history route and parses the 4-source paginated response (F-014 + 2-3)", async () => {
+    const page = <T,>(data: T[]) => ({
+      data,
+      meta: {
+        total: data.length,
+        page: 1,
+        limit: 20,
+        totalPages: data.length > 0 ? 1 : 0,
+      },
+    });
     fetchSpy.mockImplementation(async (input, init) => {
       const { url, method } = extractFetchInfo(input, init);
       capturedRequests.push({ url, method });
       return makeResponse(200, {
-        transfers: [
+        transfers: page([
           {
             id: "t1",
             vehicleId: "v1",
@@ -1101,10 +1110,10 @@ describe("API client — vehicleApi", () => {
             notes: null,
             createdAt: "2026-09-09T00:00:00.000Z",
           },
-        ],
-        mileages: [],
-        ownerships: [],
-        careEpisodes: [
+        ]),
+        mileages: page([]),
+        ownerships: page([]),
+        careEpisodes: page([
           {
             id: "e1",
             vehicleId: "v1",
@@ -1120,19 +1129,19 @@ describe("API client — vehicleApi", () => {
             workshop: null,
             workshopName: null,
           },
-        ],
+        ]),
       });
     });
 
     const { vehicleApi } = await import("@/lib/api");
     const result = await vehicleApi.getVehicleHistory("v1");
 
-    expect(result.transfers).toHaveLength(1);
-    expect(result.transfers[0].fromUser.firstName).toBe("Juan");
-    expect(result.mileages).toEqual([]);
-    expect(result.ownerships).toEqual([]);
-    expect(result.careEpisodes).toHaveLength(1);
-    expect(result.careEpisodes[0]).toMatchObject({
+    expect(result.transfers.data).toHaveLength(1);
+    expect(result.transfers.data[0].fromUser.firstName).toBe("Juan");
+    expect(result.mileages.data).toEqual([]);
+    expect(result.ownerships.data).toEqual([]);
+    expect(result.careEpisodes.data).toHaveLength(1);
+    expect(result.careEpisodes.data[0]).toMatchObject({
       id: "e1",
       source: "owner",
       verification: "unverified",
@@ -1144,6 +1153,44 @@ describe("API client — vehicleApi", () => {
     );
     expect(historyCalls).toHaveLength(1);
     expect(historyCalls[0].method).toBe("GET");
+    // Defaults del backend viajan explícitos en el query string.
+    expect(historyCalls[0].url).toContain("page=1");
+    expect(historyCalls[0].url).toContain("limit=20");
+  });
+
+  it("getVehicleHistory tolera la forma vieja (arrays planos) y la normaliza", async () => {
+    fetchSpy.mockImplementation(async (input, init) => {
+      const { url, method } = extractFetchInfo(input, init);
+      capturedRequests.push({ url, method });
+      return makeResponse(200, {
+        transfers: [],
+        mileages: [
+          {
+            id: "m1",
+            vehicleId: "v1",
+            mileage: 1000,
+            source: "owner",
+            notes: null,
+            recordedAt: "2026-09-10T00:00:00.000Z",
+            createdAt: "2026-09-10T00:00:00.000Z",
+          },
+        ],
+        ownerships: [],
+        careEpisodes: [],
+      });
+    });
+
+    const { vehicleApi } = await import("@/lib/api");
+    const result = await vehicleApi.getVehicleHistory("v1");
+
+    // Fallback de transición: array plano → única página sintetizada.
+    expect(result.mileages.data).toHaveLength(1);
+    expect(result.mileages.meta).toEqual({
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
   });
 
   // ── Fase 4: transferencia por email o alias ──────────────────────────────
