@@ -118,6 +118,14 @@ export default function AtencionesPage() {
     refetchInterval: SIGNED_MEDIA_REFETCH_MS,
   });
 
+  // Página fuera de rango (p. ej. tras una baja o cambio de filtro): el
+  // backend responde data: [] con meta coherente → volver a la última válida.
+  // Ajuste de estado durante el render (patrón del repo, sin useEffect).
+  const listMeta = listQuery.data?.meta;
+  if (listMeta && listMeta.totalPages > 0 && page > listMeta.totalPages) {
+    setPage(listMeta.totalPages);
+  }
+
   // Sin taller seleccionado: WORKSHOP-only por diseño (D-024 A2 / D-035).
   if (workshopId === null) {
     return (
