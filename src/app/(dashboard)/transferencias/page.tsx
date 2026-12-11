@@ -27,7 +27,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightLeft,
   Car,
@@ -51,6 +51,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TransferDialog } from "@/components/transfer/transfer-dialog";
 import { Can } from "@/components/auth/can";
@@ -72,6 +73,9 @@ import type {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** Tamaño de página del panel (default del backend: 20, máximo 100). */
+const PAGE_SIZE = 20;
 
 const STATUS_LABEL: Record<VehicleTransferStatus, string> = {
   pending: "Pendiente",
@@ -447,6 +451,10 @@ export default function TransferenciasPage() {
       : "incoming",
   );
 
+  // Cada pestaña tiene su propia página: el backend pagina ambos listados.
+  const [incomingPage, setIncomingPage] = useState(1);
+  const [outgoingPage, setOutgoingPage] = useState(1);
+
   // Ajuste 6 UX: banner transitorio — se auto-oculta tras BANNER_DURATION_MS.
   useEffect(() => {
     if (!successBanner) return;
@@ -457,18 +465,45 @@ export default function TransferenciasPage() {
   // Listas (D-078). staleTime: al switchear pestañas el tab no montado se
   // desmonta (keepMounted=false); el cache evita refetchs innecesarios.
   const incomingQuery = useQuery({
-    queryKey: transferKeys.incoming(),
-    queryFn: () => vehicleApi.listIncomingTransfers(),
+    queryKey: transferKeys.incoming(incomingPage),
+    queryFn: () =>
+      vehicleApi.listIncomingTransfers({ page: incomingPage, limit: PAGE_SIZE }),
     retry: false,
     staleTime: 30_000,
+    // Cambio de página sin parpadeo (se conserva la página anterior).
+    placeholderData: keepPreviousData,
   });
 
   const outgoingQuery = useQuery({
-    queryKey: transferKeys.outgoing(),
-    queryFn: () => vehicleApi.listOutgoingTransfers(),
+    queryKey: transferKeys.outgoing(outgoingPage),
+    queryFn: () =>
+      vehicleApi.listOutgoingTransfers({ page: outgoingPage, limit: PAGE_SIZE }),
     retry: false,
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   });
+
+  // Página fuera de rango (p. ej. tras aceptar/cancelar el último item):
+  // el backend devuelve data: [] con meta coherente → volver a la última
+  // página válida. Ajuste de estado en render (mismo patrón que atenciones).
+  const incomingMeta = incomingQuery.data?.meta;
+  const outgoingMeta = outgoingQuery.data?.meta;
+  const incomingOutOfRange = Boolean(
+    incomingMeta &&
+      incomingMeta.totalPages > 0 &&
+      incomingPage > incomingMeta.totalPages,
+  );
+  const outgoingOutOfRange = Boolean(
+    outgoingMeta &&
+      outgoingMeta.totalPages > 0 &&
+      outgoingPage > outgoingMeta.totalPages,
+  );
+  if (incomingOutOfRange && incomingMeta) {
+    setIncomingPage(incomingMeta.totalPages);
+  }
+  if (outgoingOutOfRange && outgoingMeta) {
+    setOutgoingPage(outgoingMeta.totalPages);
+  }
 
   // Vehículos propios para el CTA "Transferir vehículo" (selector D-084).
   const ownedQuery = useQuery({
@@ -558,45 +593,71 @@ export default function TransferenciasPage() {
         </TabsList>
 
         <TabsContent value="incoming">
-          <TransfersList
-            items={incomingQuery.data}
-            isLoading={incomingQuery.isLoading}
-            isError={incomingQuery.isError}
-            refetch={() => incomingQuery.refetch()}
-            direction="incoming"
-            emptyTitle="Sin transferencias recibidas"
-            emptyDescription="Si alguien te transfiere un vehículo, la solicitud va a aparecer acá."
-            busyId={actionMutation.isPending ? confirming?.transfer.id : null}
-            itemError={itemError}
-            onAccept={(t) => setConfirming({ transfer: t, action: "accept" })}
-            onReject={(t) => setConfirming({ transfer: t, action: "reject" })}
-          />
+          <div className="flex flex-col gap-3">
+            <TransfersList
+              items={incomingQuery.data?.data}
+              isLoading={incomingQuery.isLoading || incomingOutOfRange}
+              isError={incomingQuery.isError}
+              refetch={() => incomingQuery.refetch()}
+              direction="incoming"
+              emptyTitle="Sin transferencias recibidas"
+              emptyDescription="Si alguien te transfiere un vehículo, la solicitud va a aparecer acá."
+              busyId={actionMutation.isPending ? confirming?.transfer.id : null}
+              itemError={itemError}
+              onAccept={(t) => setConfirming({ transfer: t, action: "accept" })}
+              onReject={(t) => setConfirming({ transfer: t, action: "reject" })}
+            />
+            {incomingMeta && incomingMeta.totalPages > 1 && (
+              <Card className="py-0">
+                <AdminTablePagination
+                  page={incomingMeta.page}
+                  totalPages={incomingMeta.totalPages}
+                  total={incomingMeta.total}
+                  isFetching={incomingQuery.isFetching}
+                  onPageChange={setIncomingPage}
+                />
+              </Card>
+            )}
+          </div>
         </TabsContent>
 
         <TabsContent value="outgoing">
-          <TransfersList
-            items={outgoingQuery.data}
-            isLoading={outgoingQuery.isLoading}
-            isError={outgoingQuery.isError}
-            refetch={() => outgoingQuery.refetch()}
-            direction="outgoing"
-            emptyTitle="Sin transferencias enviadas"
-            emptyDescription="Cuando transfieras un vehículo, vas a poder seguir el estado desde acá."
-            emptyAction={
-              <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
-                <Button
-                  variant="outline"
-                  onClick={() => setTransferOpen(true)}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Transferir vehículo
-                </Button>
-              </Can>
-            }
-            busyId={actionMutation.isPending ? confirming?.transfer.id : null}
-            itemError={itemError}
-            onCancel={(t) => setConfirming({ transfer: t, action: "cancel" })}
-          />
+          <div className="flex flex-col gap-3">
+            <TransfersList
+              items={outgoingQuery.data?.data}
+              isLoading={outgoingQuery.isLoading || outgoingOutOfRange}
+              isError={outgoingQuery.isError}
+              refetch={() => outgoingQuery.refetch()}
+              direction="outgoing"
+              emptyTitle="Sin transferencias enviadas"
+              emptyDescription="Cuando transfieras un vehículo, vas a poder seguir el estado desde acá."
+              emptyAction={
+                <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
+                  <Button
+                    variant="outline"
+                    onClick={() => setTransferOpen(true)}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Transferir vehículo
+                  </Button>
+                </Can>
+              }
+              busyId={actionMutation.isPending ? confirming?.transfer.id : null}
+              itemError={itemError}
+              onCancel={(t) => setConfirming({ transfer: t, action: "cancel" })}
+            />
+            {outgoingMeta && outgoingMeta.totalPages > 1 && (
+              <Card className="py-0">
+                <AdminTablePagination
+                  page={outgoingMeta.page}
+                  totalPages={outgoingMeta.totalPages}
+                  total={outgoingMeta.total}
+                  isFetching={outgoingQuery.isFetching}
+                  onPageChange={setOutgoingPage}
+                />
+              </Card>
+            )}
+          </div>
         </TabsContent>
       </Tabs>
 
