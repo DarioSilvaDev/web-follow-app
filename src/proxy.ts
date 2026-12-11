@@ -43,15 +43,24 @@ function isAuthRoute(pathname: string): boolean {
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hasAccessToken = request.cookies.has("access_token");
+  // La cookie de refresh puede recuperar la sesión: el backend responde
+  // ACCESS_TOKEN_EXPIRED (no AUTH_REQUIRED) cuando falta el access token pero
+  // hay refresh cookie, y el cliente hace POST /auth/refresh al bootstrapear.
+  // Redirigir acá antes de ese intento mostraba /login con la sesión sana.
+  const canBootstrapSession =
+    hasAccessToken || request.cookies.has("refresh_token");
 
-  // Protected routes: no cookie → redirect to /login?next=<path>
-  if (isProtectedRoute(pathname) && !hasAccessToken) {
+  // Protected routes: sin access token ni forma de refrescar → /login?next=<path>
+  if (isProtectedRoute(pathname) && !canBootstrapSession) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  // Auth routes (/login, /register): has cookie → redirect to /dashboard
+  // Auth routes (/login, /register): has cookie → redirect to /dashboard.
+  // Solo access_token: redirigir con un refresh token posiblemente vencido
+  // devolvería al usuario a /login desde el layout (sin cookie nueva) y
+  // rebotaría en cada recarga.
   if (isAuthRoute(pathname) && hasAccessToken) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }

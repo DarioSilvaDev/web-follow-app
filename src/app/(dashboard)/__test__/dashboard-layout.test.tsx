@@ -11,7 +11,7 @@
  *   no renderiza en PERSONAL.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/query-client";
 import {
@@ -31,13 +31,16 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
 }));
 
-// Usuario configurable para variar membresías entre tests.
+// Usuario y estado de sesión configurables entre tests.
 let mockUser: Record<string, unknown> | null;
+let mockStatus: "loading" | "authenticated" | "unauthenticated";
 
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({
-    status: "authenticated",
+    status: mockStatus,
     user: mockUser,
+    isSessionError: mockStatus === "unauthenticated",
+    refreshSession: vi.fn(),
     clearSession: (...args: unknown[]) => mockClearSession(...args),
   }),
 }));
@@ -78,6 +81,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   clearActiveContext();
   clearWorkshop();
+  mockStatus = "authenticated";
   mockUser = makeUser({
     workshopMemberships: [
       {
@@ -96,6 +100,7 @@ afterEach(() => {
   clearActiveContext();
   clearWorkshop();
   mockUser = null;
+  window.history.replaceState({}, "", "/");
 });
 
 function renderLayout() {
@@ -227,6 +232,43 @@ describe("ContextChip en el header", () => {
     renderLayout();
 
     expect(screen.queryByTestId("context-chip")).not.toBeInTheDocument();
+  });
+});
+
+// ── Redirect a /login ───────────────────────────────────────────────────────
+//
+// Contrato: el layout solo redirige cuando la sesión resolvió como perdida.
+// Mientras el bootstrap (incluido el refresh de un access_token vencido) está
+// en curso muestra el splash y NO navega, para no redirigir con un estado
+// transitorio.
+
+describe("Dashboard layout — redirect a /login", () => {
+  it("mientras la sesión carga muestra el splash y NO redirige", async () => {
+    mockStatus = "loading";
+    renderLayout();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando sesión…");
+    expect(screen.queryByText("contenido")).not.toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("con sesión perdida redirige a /login preservando el destino", async () => {
+    mockStatus = "unauthenticated";
+    mockUser = null;
+    window.history.replaceState({}, "", "/dashboard");
+
+    renderLayout();
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith("/login?next=%2Fdashboard");
+    });
+  });
+
+  it("con sesión autenticada NO redirige", async () => {
+    renderLayout();
+
+    expect(screen.getByText("contenido")).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });
 
