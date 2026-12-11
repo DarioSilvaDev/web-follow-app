@@ -22,9 +22,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, ImageIcon, Plus, RotateCcw, Store } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
@@ -73,6 +74,9 @@ interface ExhibitionAction {
   purpose: "sale" | "return";
 }
 
+/** Tamaño de página (default del backend: 20, máximo 100). */
+const PAGE_SIZE = 20;
+
 function formatArtsDate(value: string | null | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
@@ -107,13 +111,27 @@ export function DealershipExhibitionSection({
 }: DealershipExhibitionSectionProps) {
   const queryClient = useQueryClient();
   const [action, setAction] = useState<ExhibitionAction | null>(null);
+  const [page, setPage] = useState(1);
 
   const vehiclesQuery = useQuery({
-    queryKey: vehicleKeys.dealershipExhibition(dealershipId),
-    queryFn: () => dealershipApi.listVehicles(dealershipId),
+    queryKey: vehicleKeys.dealershipExhibition(dealershipId, page),
+    queryFn: () =>
+      dealershipApi.listVehicles(dealershipId, { page, limit: PAGE_SIZE }),
+    // Cambio de página sin parpadeo.
+    placeholderData: keepPreviousData,
   });
 
-  const vehicles = vehiclesQuery.data ?? [];
+  const vehicles = vehiclesQuery.data?.data ?? [];
+  const meta = vehiclesQuery.data?.meta;
+
+  // Página fuera de rango (el backend responde data: [] con meta coherente):
+  // volver a la última válida. Ajuste de estado en render (patrón del repo).
+  const outOfRange = Boolean(
+    meta && meta.totalPages > 0 && page > meta.totalPages,
+  );
+  if (outOfRange && meta) {
+    setPage(meta.totalPages);
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -122,7 +140,7 @@ export function DealershipExhibitionSection({
         concesionaria es la titular intermedia mientras están en exhibición.
       </p>
 
-      {vehiclesQuery.isLoading ? (
+      {vehiclesQuery.isLoading || outOfRange ? (
         <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
           Cargando vehículos en exhibición...
         </div>
@@ -142,7 +160,8 @@ export function DealershipExhibitionSection({
           }
         />
       ) : (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <div className="flex flex-col gap-3">
+          <ul className="flex flex-col divide-y rounded-lg border">
           {vehicles.map((vehicle) => {
             const photoUrl = primaryPhotoURL(vehicle);
             return (
@@ -207,7 +226,19 @@ export function DealershipExhibitionSection({
               </li>
             );
           })}
-        </ul>
+          </ul>
+          {meta && meta.totalPages > 1 && (
+            <div className="rounded-lg border">
+              <AdminTablePagination
+                page={meta.page}
+                totalPages={meta.totalPages}
+                total={meta.total}
+                isFetching={vehiclesQuery.isFetching}
+                onPageChange={setPage}
+              />
+            </div>
+          )}
+        </div>
       )}
 
       <Dialog open={Boolean(action)} onOpenChange={(open) => !open && setAction(null)}>
