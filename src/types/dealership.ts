@@ -12,6 +12,8 @@
  * lee pero el backend aún no puebla son opcionales (mismo patrón F-010 §9).
  */
 
+import type { Paginated } from "./pagination";
+
 /** Shape de `dealershipMemberships` en `/auth/me` (bootstrap del contexto DEALERSHIP). */
 export interface DealershipMembership {
   dealershipId: string;
@@ -140,3 +142,10 @@ export interface DealershipExhibitionVehicle {
   }>;
   mileages?: Array<{ mileage: number; recordedAt: string; source: string }>;
 }
+
+/**
+ * `GET /dealerships/:id/vehicles` → `{ data, meta }` (contrato paginado).
+ * Defaults del backend: page 1, limit 20, máximo 100.
+ */
+export type DealershipExhibitionResponse =
+  Paginated<DealershipExhibitionVehicle>;

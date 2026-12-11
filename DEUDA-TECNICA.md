@@ -6,6 +6,42 @@
 
 ---
 
+## 2026-12-10 — P2 estructural: registro único de query keys, memoización, huérfanos y estados
+
+Contexto: cierre de los P2 de la auditoría de `src/`.
+
+- **Query keys**: `src/lib/query-keys.ts` pasa a ser el registro único de todos
+  los namespaces de producción (`vehicleKeys` + sub-claves, `vehicleCatalogKeys`,
+  `workshopKeys`, `dealershipKeys`, `careEpisodeKeys`, `vehicleClaimKeys`,
+  `transferKeys`, `profileKeys`, `adminUserKeys`, `adminWorkshopKeys`,
+  `adminDealershipKeys`, `adminEntityKeys`, `adminEntitySearchKey`, además de
+  los ya existentes). Se migraron ~100 usos literales en código de producción;
+  los arrays generados son idénticos a los literales (incluidos segmentos
+  `null`/`undefined` reales), para no romper invalidaciones por prefijo. Los
+  tests conservan sus aserciones literales sin cambios. La key de sesión
+  (`["session"]`) vive en `src/hooks/use-session-query.ts`.
+- **Memoización**: value de `OnboardingTourProvider` y retornos de
+  `usePermission`, `useSessionPermissions`, `useWorkshopBranchReadiness` y
+  `useWorkshopAdmin`.
+- **Huérfanos**: eliminados `components/auth/require-permission.tsx`,
+  `components/workshop/workshop-completeness-card.tsx`,
+  `lib/onboarding/storage.ts` y `lib/onboarding/tours.ts` (sin referencias en
+  código; solo menciones históricas en docs).
+- **Dedupe**: `isVehicleOwner` movido a `src/lib/vehicle-ownership.ts`
+  (4 copias); páginas/hooks admin taller/concesionaria factorizados
+  (`tenantRoleHooks.ts`, `tenant-roles-admin-page.tsx`,
+  `tenant-role-edit-page.tsx`, `admin-directory.tsx`).
+- **Estados**: nuevos `components/ui/loading-state.tsx` y
+  `components/ui/error-state.tsx` (junto al `EmptyState` existente), aplicados
+  a dashboard, detalle de taller/concesionaria, gates de permiso y splash del
+  shell.
+- **Proxy**: `protectedRoutes` completa (`/workshops`, `/reclamos`).
+
+Verificación: `tsc --noEmit`, ESLint (0 errores, sin warnings nuevos),
+`vitest run` (93 archivos / 1020 tests) y `npm run build` en verde.
+
+---
+
 ## 2026-10-29 — Bug QA: "Exhibición" stale tras alta de vehículo en contexto DEALERSHIP
 
 Contexto: dueño de concesionaria (sin vehículos) → `/dealerships/[id]` →
@@ -269,8 +305,10 @@ nuevos).
 
 #### Tests pendientes (query keys) — deuda
 
-- [ ] `query-keys`: shape de cada factory (incluido `q` vacío ⇒ `""`) y que
+- [x] `query-keys`: shape de cada factory (incluido `q` vacío ⇒ `""`) y que
   `invalidateVehicleViews` invalide exactamente `{ queryKey: ["vehicles"] }`.
+  Resuelto 2026-12-10: `src/lib/__test__/query-keys.test.ts` (cubre todos los
+  namespaces del registro).
 - [ ] Regresión: mutación de vehículo (alta/edición/vender) invalida la
   exhibición de la concesionaria sin F5 — hoy cubierto indirectamente por la
   aserción de `["vehicles"]` en el alta y en el QR.

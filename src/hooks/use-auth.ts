@@ -11,6 +11,7 @@ import { AuthContext, type AuthContextValue } from "@/providers/auth-provider";
  * Provides:
  * - status: 'loading' | 'authenticated' | 'unauthenticated'
  * - user: SessionUser | null
+ * - isSessionError: GET /auth/me falló (red caída o 401 sin sesión recuperable)
  * - refreshSession(): reload from GET /auth/me
  * - loadSession(): same as refreshSession but returns user
  * - clearSession(): reset to unauthenticated

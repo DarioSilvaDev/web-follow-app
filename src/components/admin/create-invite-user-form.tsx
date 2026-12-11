@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { adminApi } from "@/lib/api";
+import { adminUserKeys } from "@/lib/query-keys";
 import { resolveInvitePlatformUserError } from "@/lib/admin-errors";
 
 const invitePlatformUserSchema = z.object({
@@ -92,7 +93,7 @@ export function CreateInviteUserForm() {
         firstName: values.firstName?.trim() || undefined,
         lastName: values.lastName?.trim() || undefined,
       });
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.all });
       setSuccessBanner(
         result.roleAssigned
           ? "Usuario activo. Se le asignó el rol y recibió la notificación por email."

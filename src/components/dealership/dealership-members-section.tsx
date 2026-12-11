@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { dealershipApi } from "@/lib/api";
+import { dealershipKeys, dealershipRoleKeys } from "@/lib/query-keys";
 
 interface DealershipMembersSectionProps {
   dealershipId: string;
@@ -61,19 +62,19 @@ export function DealershipMembersSection({
   const [feedback, setFeedback] = useState<Feedback>(null);
 
   const membersQuery = useQuery({
-    queryKey: ["dealership-members", dealershipId],
+    queryKey: dealershipKeys.members(dealershipId),
     queryFn: () => dealershipApi.listMembers(dealershipId),
     enabled: Boolean(user),
   });
 
   const rolesQuery = useQuery({
-    queryKey: ["dealership-roles", dealershipId],
+    queryKey: dealershipRoleKeys(dealershipId).all,
     queryFn: () => dealershipApi.listRoles(dealershipId),
   });
 
   const invalidate = () => {
     queryClient.invalidateQueries({
-      queryKey: ["dealership-members", dealershipId],
+      queryKey: dealershipKeys.members(dealershipId),
     });
   };
 

@@ -30,10 +30,11 @@
  * DECISION-REGISTER FR-007).
  *
  * NOTA DE CONTRATO (importante): el 403 de estos endpoints **no distingue**
- * "no sos miembro" de "tu rol no tiene el permiso". `/auth/me` todavía no
- * expone el permiso efectivo por membresía (`BE-004`, pendiente). Por eso la
- * UI no puede deshabilitar la acción de forma preventiva y solo reacciona al
- * 403 — ver DECISION-REGISTER FR-004 y PROD-003.
+ * "no sos miembro" de "tu rol no tiene el permiso". `/auth/me` SÍ expone el
+ * permiso efectivo por membresía (SEC-003), así que la UI puede gatear de forma
+ * preventiva con `canInWorkshop`; el 403 queda como fallback ante cache de
+ * permisos del backend — ver DECISION-REGISTER FR-004 y PROD-003. `BE-004` es
+ * auditoría de cambios de perfil, no exposición de permisos.
  */
 
 export interface WorkshopApiError {

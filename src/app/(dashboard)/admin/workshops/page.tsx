@@ -18,26 +18,30 @@
  * filtro o página (NO al refetch de fondo). Nombre NO navega.
  *
  * Query key: ["admin-workshops", page, statusFilter].
+ *
+ * La mecánica compartida con concesionarias vive en
+ * components/admin/admin-directory.tsx.
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, RefreshCw, Wrench } from "lucide-react";
+import { RefreshCw, Wrench } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import { AdminNoAccessState } from "@/components/admin/admin-no-access-state";
 import { AdminEntityStatusBadge } from "@/components/admin/admin-entity-status-badge";
 import { AdminStatusChangeDialog } from "@/components/admin/admin-status-change-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdminDirectoryDetailGrid,
+  AdminDirectoryState,
+  AdminDirectoryStatusFilter,
+  AdminEntityAccordionList,
+} from "@/components/admin/admin-directory";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { adminApi } from "@/lib/api";
+import { adminWorkshopKeys } from "@/lib/query-keys";
 import {
   resolveAdminWorkshopsListError,
   resolveResendWorkshopInvitationError,
@@ -45,7 +49,7 @@ import {
 } from "@/lib/admin-errors";
 import { can } from "@/lib/admin-access";
 import { formatAdminDate } from "@/lib/admin-status";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type { AdminWorkshopStatus } from "@/types/admin";
 
 const PAGE_SIZE = 10;
@@ -71,7 +75,7 @@ export default function AdminWorkshopsPage() {
   }, [banner]);
 
   const workshopsQuery = useQuery({
-    queryKey: ["admin-workshops", page, statusFilter],
+    queryKey: adminWorkshopKeys.list(page, statusFilter),
     queryFn: () =>
       adminApi.listWorkshops({
         page,
@@ -85,7 +89,7 @@ export default function AdminWorkshopsPage() {
     mutationFn: (workshopId: string) =>
       adminApi.resendWorkshopInvitation(workshopId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-workshops"] });
+      queryClient.invalidateQueries({ queryKey: adminWorkshopKeys.all });
       setBanner("Invitación reenviada al dueño.");
     },
     onError: (error) => {
@@ -97,9 +101,9 @@ export default function AdminWorkshopsPage() {
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
       adminApi.updateWorkshopStatus(id, { isActive }),
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["admin-workshops"] });
+      queryClient.invalidateQueries({ queryKey: adminWorkshopKeys.all });
       queryClient.invalidateQueries({
-        queryKey: ["admin-workshop", variables.id],
+        queryKey: adminWorkshopKeys.detail(variables.id),
       });
       setStatusDialogId(null);
       setStatusDialogError(null);
@@ -153,29 +157,13 @@ export default function AdminWorkshopsPage() {
         </Link>
       </div>
 
-      <div className="flex items-center gap-3">
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="workshop-status-filter"
-            className="text-xs font-medium text-muted-foreground"
-          >
-            Estado
-          </label>
-          <Select
-            id="workshop-status-filter"
-            value={statusFilter}
-            onChange={(e) => handleStatusFilter(e.target.value)}
-            className="w-44"
-          >
-            <option value="all">Todos</option>
-            <option value="pending_claim">Pendiente de claim</option>
-            <option value="active">Activos</option>
-          </Select>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Orden: pendientes primero (server-side)
-        </p>
-      </div>
+      <AdminDirectoryStatusFilter
+        id="workshop-status-filter"
+        value={statusFilter}
+        onChange={handleStatusFilter}
+        allLabel="Todos"
+        activeLabel="Activos"
+      />
 
       {banner && (
         <p
@@ -186,228 +174,152 @@ export default function AdminWorkshopsPage() {
         </p>
       )}
 
-      {workshopsQuery.isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-16 animate-pulse rounded-xl border bg-muted/50"
-            />
-          ))}
-        </div>
-      ) : workshopsQuery.isError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              No se pudieron cargar los datos
-            </CardTitle>
-            <CardDescription>{resolveAdminWorkshopsListError()}</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : items.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={Wrench}
-            title="No hay talleres registrados"
-            description={
-              statusFilter === "all"
-                ? "Los talleres se suman cuando se registran en la plataforma."
-                : "No hay talleres en este estado."
-            }
-            action={
-              <Link
-                href="/admin/workshops/nueva"
-                className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-              >
-                <Wrench className="h-3.5 w-3.5" />
-                Nuevo taller
-              </Link>
-            }
-          />
-        </Card>
-      ) : (
-        <>
-          <ul
-            aria-busy={workshopsQuery.isFetching}
-            className="overflow-hidden rounded-xl border bg-card shadow-sm"
-          >
-            {items.map((workshop) => {
-              const expanded = expandedId === workshop.id;
-              const pendingForInvitation =
-                workshop.status === "pending_claim";
-              const resending =
-                resendMutation.isPending &&
-                resendMutation.variables === workshop.id;
-              return (
-                <li
-                  key={workshop.id}
-                  className="border-b border-border last:border-b-0"
+      <AdminDirectoryState
+        isLoading={workshopsQuery.isLoading}
+        isError={workshopsQuery.isError}
+        errorDescription={resolveAdminWorkshopsListError()}
+        isEmpty={items.length === 0}
+        empty={
+          <Card>
+            <EmptyState
+              icon={Wrench}
+              title="No hay talleres registrados"
+              description={
+                statusFilter === "all"
+                  ? "Los talleres se suman cuando se registran en la plataforma."
+                  : "No hay talleres en este estado."
+              }
+              action={
+                <Link
+                  href="/admin/workshops/nueva"
+                  className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
                 >
-                  <div className="px-2 py-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId(expanded ? null : workshop.id)}
-                      aria-expanded={expanded}
-                      aria-controls={
-                        expanded ? `workshop-panel-${workshop.id}` : undefined
-                      }
-                      className="flex min-h-12 w-full items-center gap-4 rounded-lg px-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {workshop.name}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {workshop.taxId ? `CUIT ${workshop.taxId}` : "Sin CUIT"}{" "}
-                          ·{" "}
-                          {workshop.owner
-                            ? `${workshop.owner.firstName} ${workshop.owner.lastName}`
-                            : workshop.ownerEmail ?? "Sin propietario aún"}
-                        </p>
-                      </div>
-                      <div className="shrink-0">
-                        <AdminEntityStatusBadge
-                          entityType="workshop"
-                          entity={workshop}
-                        />
-                      </div>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={cn(
-                          "h-4 w-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-                          expanded && "rotate-180",
-                        )}
-                      />
-                    </button>
-                  </div>
-
-                  {expanded && (
-                    <div
-                      id={`workshop-panel-${workshop.id}`}
-                      className="border-t border-border bg-muted/30 px-4 py-4"
-                    >
-                      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Dueño
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {workshop.owner
-                              ? `${workshop.owner.firstName} ${workshop.owner.lastName}`
-                              : workshop.ownerEmail ?? "Sin propietario aún"}
-                          </dd>
-                          {workshop.owner && (
-                            <dd className="text-xs text-muted-foreground">
-                              {workshop.owner.email}
-                            </dd>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Email de contacto
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {workshop.email ?? "—"}
-                          </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Sucursales
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {workshop.branchesCount}
-                          </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Miembros
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {workshop.membersCount}
-                          </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Invitación vence
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {pendingForInvitation && workshop.invitation
-                              ? formatAdminDate(workshop.invitation.expiresAt)
-                              : "—"}
-                          </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Alta
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {formatAdminDate(workshop.createdAt)}
-                          </dd>
-                        </div>
-                      </dl>
-
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {workshop.isActive &&
-                          workshop.status === "pending_claim" &&
-                          canManage && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={resending}
-                              onClick={() =>
-                                resendMutation.mutate(workshop.id)
-                              }
-                            >
-                              {resending && (
-                                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                              )}
-                              Reenviar invitación
-                            </Button>
-                          )}
-                        {canManage && (
-                          <Button
-                            variant={workshop.isActive ? "destructive" : "default"}
-                            size="sm"
-                            disabled={statusMutation.isPending}
-                            onClick={() => {
-                              setStatusDialogError(null);
-                              setStatusDialogId(workshop.id);
-                            }}
-                          >
-                            {workshop.isActive ? "Deshabilitar" : "Habilitar"}
-                          </Button>
-                        )}
-                        <Link
-                          href={`/admin/workshops/${workshop.id}`}
-                          className={cn(
-                            buttonVariants({ variant: "ghost", size: "sm" }),
-                            "gap-1",
-                          )}
-                        >
-                          Ver detalle
-                        </Link>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-
-          {meta && meta.totalPages > 1 && (
-            <AdminTablePagination
-              page={meta.page}
-              totalPages={meta.totalPages}
-              total={meta.total}
-              isFetching={workshopsQuery.isFetching}
-              onPageChange={(next) => {
-                setPage(next);
-                setExpandedId(null);
-              }}
+                  <Wrench className="h-3.5 w-3.5" />
+                  Nuevo taller
+                </Link>
+              }
+            />
+          </Card>
+        }
+      >
+        <AdminEntityAccordionList
+          items={items}
+          getItemId={(workshop) => workshop.id}
+          expandedId={expandedId}
+          onExpandedChange={setExpandedId}
+          panelIdPrefix="workshop-panel"
+          isFetching={workshopsQuery.isFetching}
+          renderSummary={(workshop) => (
+            <>
+              <p className="truncate text-sm font-medium text-foreground">
+                {workshop.name}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                {workshop.taxId ? `CUIT ${workshop.taxId}` : "Sin CUIT"} ·{" "}
+                {workshop.owner
+                  ? `${workshop.owner.firstName} ${workshop.owner.lastName}`
+                  : workshop.ownerEmail ?? "Sin propietario aún"}
+              </p>
+            </>
+          )}
+          renderBadge={(workshop) => (
+            <AdminEntityStatusBadge
+              entityType="workshop"
+              entity={workshop}
             />
           )}
-        </>
-      )}
+          renderPanel={(workshop) => {
+            const pendingForInvitation = workshop.status === "pending_claim";
+            const resending =
+              resendMutation.isPending &&
+              resendMutation.variables === workshop.id;
+            return (
+              <>
+                <AdminDirectoryDetailGrid
+                  fields={[
+                    {
+                      label: "Dueño",
+                      value: workshop.owner
+                        ? `${workshop.owner.firstName} ${workshop.owner.lastName}`
+                        : workshop.ownerEmail ?? "Sin propietario aún",
+                      detail: workshop.owner
+                        ? workshop.owner.email
+                        : undefined,
+                    },
+                    {
+                      label: "Email de contacto",
+                      value: workshop.email ?? "—",
+                    },
+                    { label: "Sucursales", value: workshop.branchesCount },
+                    { label: "Miembros", value: workshop.membersCount },
+                    {
+                      label: "Invitación vence",
+                      value:
+                        pendingForInvitation && workshop.invitation
+                          ? formatAdminDate(workshop.invitation.expiresAt)
+                          : "—",
+                    },
+                    { label: "Alta", value: formatAdminDate(workshop.createdAt) },
+                  ]}
+                />
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {workshop.isActive &&
+                    workshop.status === "pending_claim" &&
+                    canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={resending}
+                        onClick={() => resendMutation.mutate(workshop.id)}
+                      >
+                        {resending && (
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        )}
+                        Reenviar invitación
+                      </Button>
+                    )}
+                  {canManage && (
+                    <Button
+                      variant={workshop.isActive ? "destructive" : "default"}
+                      size="sm"
+                      disabled={statusMutation.isPending}
+                      onClick={() => {
+                        setStatusDialogError(null);
+                        setStatusDialogId(workshop.id);
+                      }}
+                    >
+                      {workshop.isActive ? "Deshabilitar" : "Habilitar"}
+                    </Button>
+                  )}
+                  <Link
+                    href={`/admin/workshops/${workshop.id}`}
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "sm" }),
+                      "gap-1",
+                    )}
+                  >
+                    Ver detalle
+                  </Link>
+                </div>
+              </>
+            );
+          }}
+        />
+
+        {meta && meta.totalPages > 1 && (
+          <AdminTablePagination
+            page={meta.page}
+            totalPages={meta.totalPages}
+            total={meta.total}
+            isFetching={workshopsQuery.isFetching}
+            onPageChange={(next) => {
+              setPage(next);
+              setExpandedId(null);
+            }}
+          />
+        )}
+      </AdminDirectoryState>
 
       <AdminStatusChangeDialog
         open={statusDialogId !== null}

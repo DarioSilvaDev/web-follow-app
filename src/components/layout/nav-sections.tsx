@@ -5,7 +5,7 @@
  */
 
 import Link from "next/link";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type { NavSection } from "./nav-config";
 import { isNavItemActive, navItemAriaCurrent } from "./nav-config";
 

@@ -33,9 +33,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
 import { adminApi } from "@/lib/api";
+import { adminDealershipKeys } from "@/lib/query-keys";
 import { resolveEditAdminDealershipError } from "@/lib/admin-errors";
 import { hasRole } from "@/lib/admin-access";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type { AdminDealershipDetail, UpdateAdminDealershipInput } from "@/types/admin";
 
 const editAdminDealershipSchema = z.object({
@@ -148,8 +149,10 @@ export function EditAdminDealershipForm({
 
     try {
       await adminApi.updateDealership(dealership.id, payload);
-      queryClient.invalidateQueries({ queryKey: ["admin-dealerships"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-dealership", dealership.id] });
+      queryClient.invalidateQueries({ queryKey: adminDealershipKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: adminDealershipKeys.detail(dealership.id),
+      });
       setSuccessBanner("Concesionaria actualizada correctamente.");
       setPendingRedirect(true);
     } catch (error) {

@@ -6,7 +6,7 @@
  *
  * Fuente: GET /admin/dealerships?page&limit&status (permiso
  * admin.dealerships.list). Cada fila expande un panel con:
- * - Badge de estado efectivo (helper élnico src/lib/admin-status.ts — P2, D3).
+ * - Badge de estado efectivo (helper único src/lib/admin-status.ts — P2, D3).
  * - Datos: dueño, email de contacto, miembros, invitación vence, alta.
  * - Acciones: Reenviar invitación (pending_claim/expired_pending +
  *   admin.dealerships.manage), Editar (admin.dealerships.update), estado
@@ -22,26 +22,30 @@
  * (AdminStatusChangeDialog); error persistente dentro del dialog para
  * reintento (D6). Endpoints PATCH /admin/dealerships/:id/status y
  * UpdateDealershipInput: comprometidos en handoff PM (Fase 1 backend pendiente).
+ *
+ * La mecánica compartida con talleres vive en
+ * components/admin/admin-directory.tsx.
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, RefreshCw, Store } from "lucide-react";
+import { RefreshCw, Store } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import { AdminNoAccessState } from "@/components/admin/admin-no-access-state";
 import { AdminEntityStatusBadge } from "@/components/admin/admin-entity-status-badge";
 import { AdminStatusChangeDialog } from "@/components/admin/admin-status-change-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdminDirectoryDetailGrid,
+  AdminDirectoryState,
+  AdminDirectoryStatusFilter,
+  AdminEntityAccordionList,
+} from "@/components/admin/admin-directory";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { adminApi } from "@/lib/api";
+import { adminDealershipKeys } from "@/lib/query-keys";
 import {
   resolveAdminDealershipsListError,
   resolveResendInvitationError,
@@ -49,7 +53,7 @@ import {
 } from "@/lib/admin-errors";
 import { can } from "@/lib/admin-access";
 import { formatAdminDate } from "@/lib/admin-status";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 10;
 const BANNER_DURATION_MS = 4000;
@@ -74,7 +78,7 @@ export default function AdminDealershipsPage() {
   }, [banner]);
 
   const dealershipsQuery = useQuery({
-    queryKey: ["admin-dealerships", page, statusFilter],
+    queryKey: adminDealershipKeys.list(page, statusFilter),
     queryFn: () =>
       adminApi.listDealerships({
         page,
@@ -88,7 +92,7 @@ export default function AdminDealershipsPage() {
     mutationFn: (dealershipId: string) =>
       adminApi.resendInvitation(dealershipId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-dealerships"] });
+      queryClient.invalidateQueries({ queryKey: adminDealershipKeys.all });
       setBanner("Invitación reenviada al dueño.");
     },
     onError: (error) => {
@@ -100,9 +104,9 @@ export default function AdminDealershipsPage() {
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
       adminApi.updateDealershipStatus(id, { isActive }),
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["admin-dealerships"] });
+      queryClient.invalidateQueries({ queryKey: adminDealershipKeys.all });
       queryClient.invalidateQueries({
-        queryKey: ["admin-dealership", variables.id],
+        queryKey: adminDealershipKeys.detail(variables.id),
       });
       setStatusDialogId(null);
       setStatusDialogError(null);
@@ -157,29 +161,13 @@ export default function AdminDealershipsPage() {
         </Link>
       </div>
 
-      <div className="flex items-center gap-3">
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="dealership-status-filter"
-            className="text-xs font-medium text-muted-foreground"
-          >
-            Estado
-          </label>
-          <Select
-            id="dealership-status-filter"
-            value={statusFilter}
-            onChange={(e) => handleStatusFilter(e.target.value)}
-            className="w-44"
-          >
-            <option value="all">Todas</option>
-            <option value="pending_claim">Pendiente de claim</option>
-            <option value="active">Activas</option>
-          </Select>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Orden: pendientes primero (server-side)
-        </p>
-      </div>
+      <AdminDirectoryStatusFilter
+        id="dealership-status-filter"
+        value={statusFilter}
+        onChange={handleStatusFilter}
+        allLabel="Todas"
+        activeLabel="Activas"
+      />
 
       {banner && (
         <p
@@ -190,234 +178,167 @@ export default function AdminDealershipsPage() {
         </p>
       )}
 
-      {dealershipsQuery.isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-16 animate-pulse rounded-xl border bg-muted/50"
-            />
-          ))}
-        </div>
-      ) : dealershipsQuery.isError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              No se pudieron cargar los datos
-            </CardTitle>
-            <CardDescription>{resolveAdminDealershipsListError()}</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : items.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={Store}
-            title="No hay concesionarias"
-            description={
-              statusFilter === "all"
-                ? "Creá la primera concesionaria para comenzar a gestionar el ecosistema."
-                : "No hay concesionarias en este estado."
-            }
-            action={
-              <Link
-                href="/admin/dealerships/nueva"
-                className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-              >
-                <Store className="h-3.5 w-3.5" />
-                Nueva concesionaria
-              </Link>
-            }
-          />
-        </Card>
-      ) : (
-        <>
-          <ul
-            aria-busy={dealershipsQuery.isFetching}
-            className="overflow-hidden rounded-xl border bg-card shadow-sm"
-          >
-            {items.map((dealership) => {
-              const expanded = expandedId === dealership.id;
-              const pendingForInvitation =
-                dealership.status === "pending_claim";
-              const resending =
-                resendMutation.isPending &&
-                resendMutation.variables === dealership.id;
-              return (
-                <li
-                  key={dealership.id}
-                  className="border-b border-border last:border-b-0"
+      <AdminDirectoryState
+        isLoading={dealershipsQuery.isLoading}
+        isError={dealershipsQuery.isError}
+        errorDescription={resolveAdminDealershipsListError()}
+        isEmpty={items.length === 0}
+        empty={
+          <Card>
+            <EmptyState
+              icon={Store}
+              title="No hay concesionarias"
+              description={
+                statusFilter === "all"
+                  ? "Creá la primera concesionaria para comenzar a gestionar el ecosistema."
+                  : "No hay concesionarias en este estado."
+              }
+              action={
+                <Link
+                  href="/admin/dealerships/nueva"
+                  className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
                 >
-                  <div className="px-2 py-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedId(expanded ? null : dealership.id)
-                      }
-                      aria-expanded={expanded}
-                      aria-controls={
-                        expanded ? `dealership-panel-${dealership.id}` : undefined
-                      }
-                      className="flex min-h-12 w-full items-center gap-4 rounded-lg px-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {dealership.name}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {dealership.taxId ? `CUIT ${dealership.taxId}` : "Sin CUIT"}{" "}
-                          ·{" "}
-                          {dealership.owner
-                            ? `${dealership.owner.firstName} ${dealership.owner.lastName}`
-                            : "Sin propietario aún"}
-                        </p>
-                      </div>
-                      <div className="shrink-0">
-                        <AdminEntityStatusBadge
-                          entityType="dealership"
-                          entity={dealership}
-                          />
-                      </div>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={cn(
-                          "h-4 w-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-                          expanded && "rotate-180",
-                        )}
-                      />
-                    </button>
-                  </div>
-
-                  {expanded && (
-                    <div
-                      id={`dealership-panel-${dealership.id}`}
-                      className="border-t border-border bg-muted/30 px-4 py-4"
-                    >
-                      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Dueño
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {dealership.owner
-                              ? `${dealership.owner.firstName} ${dealership.owner.lastName}`
-                              : "Sin propietario aún"}
-                          </dd>
-                          {dealership.owner && (
-                            <dd className="text-xs text-muted-foreground">
-                              {dealership.owner.email}
-                            </dd>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Email de contacto
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {dealership.email ?? "—"}
-                          </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Miembros
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {dealership.memberCount}
-                          </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Invitación vence
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {pendingForInvitation && dealership.invitation
-                              ? formatAdminDate(dealership.invitation.expiresAt)
-                              : "—"}
-                          </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Alta
-                          </dt>
-                          <dd className="text-sm text-foreground">
-                            {formatAdminDate(dealership.createdAt)}
-                          </dd>
-                        </div>
-                      </dl>
-
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {dealership.isActive &&
-                          dealership.status === "pending_claim" &&
-                          canManage && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={resending}
-                              onClick={() =>
-                                resendMutation.mutate(dealership.id)
-                              }
-                            >
-                              {resending && (
-                                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                              )}
-                              Reenviar invitación
-                            </Button>
-                          )}
-                        {canEdit && (
-                          <Link
-                            href={`/admin/dealerships/${dealership.id}/editar`}
-                            className={cn(
-                              buttonVariants({ variant: "outline", size: "sm" }),
-                            )}
-                          >
-                            Editar
-                          </Link>
-                        )}
-                        {canManage && (
-                          <Button
-                            variant={dealership.isActive ? "destructive" : "default"}
-                            size="sm"
-                            disabled={statusMutation.isPending}
-                            onClick={() => {
-                              setStatusDialogError(null);
-                              setStatusDialogId(dealership.id);
-                            }}
-                          >
-                            {dealership.isActive
-                              ? "Deshabilitar"
-                              : "Habilitar"}
-                          </Button>
-                        )}
-                        <Link
-                          href={`/admin/dealerships/${dealership.id}`}
-                          className={cn(
-                            buttonVariants({ variant: "ghost", size: "sm" }),
-                            "gap-1",
-                          )}
-                        >
-                          Ver detalle
-                        </Link>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-
-          {meta && meta.totalPages > 1 && (
-            <AdminTablePagination
-              page={meta.page}
-              totalPages={meta.totalPages}
-              total={meta.total}
-              isFetching={dealershipsQuery.isFetching}
-              onPageChange={(next) => {
-                setPage(next);
-                setExpandedId(null);
-              }}
+                  <Store className="h-3.5 w-3.5" />
+                  Nueva concesionaria
+                </Link>
+              }
+            />
+          </Card>
+        }
+      >
+        <AdminEntityAccordionList
+          items={items}
+          getItemId={(dealership) => dealership.id}
+          expandedId={expandedId}
+          onExpandedChange={setExpandedId}
+          panelIdPrefix="dealership-panel"
+          isFetching={dealershipsQuery.isFetching}
+          renderSummary={(dealership) => (
+            <>
+              <p className="truncate text-sm font-medium text-foreground">
+                {dealership.name}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                {dealership.taxId ? `CUIT ${dealership.taxId}` : "Sin CUIT"} ·{" "}
+                {dealership.owner
+                  ? `${dealership.owner.firstName} ${dealership.owner.lastName}`
+                  : "Sin propietario aún"}
+              </p>
+            </>
+          )}
+          renderBadge={(dealership) => (
+            <AdminEntityStatusBadge
+              entityType="dealership"
+              entity={dealership}
             />
           )}
-        </>
-      )}
+          renderPanel={(dealership) => {
+            const pendingForInvitation =
+              dealership.status === "pending_claim";
+            const resending =
+              resendMutation.isPending &&
+              resendMutation.variables === dealership.id;
+            return (
+              <>
+                <AdminDirectoryDetailGrid
+                  fields={[
+                    {
+                      label: "Dueño",
+                      value: dealership.owner
+                        ? `${dealership.owner.firstName} ${dealership.owner.lastName}`
+                        : "Sin propietario aún",
+                      detail: dealership.owner
+                        ? dealership.owner.email
+                        : undefined,
+                    },
+                    {
+                      label: "Email de contacto",
+                      value: dealership.email ?? "—",
+                    },
+                    { label: "Miembros", value: dealership.memberCount },
+                    {
+                      label: "Invitación vence",
+                      value:
+                        pendingForInvitation && dealership.invitation
+                          ? formatAdminDate(dealership.invitation.expiresAt)
+                          : "—",
+                    },
+                    {
+                      label: "Alta",
+                      value: formatAdminDate(dealership.createdAt),
+                    },
+                  ]}
+                />
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {dealership.isActive &&
+                    dealership.status === "pending_claim" &&
+                    canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={resending}
+                        onClick={() =>
+                          resendMutation.mutate(dealership.id)
+                        }
+                      >
+                        {resending && (
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        )}
+                        Reenviar invitación
+                      </Button>
+                    )}
+                  {canEdit && (
+                    <Link
+                      href={`/admin/dealerships/${dealership.id}/editar`}
+                      className={cn(
+                        buttonVariants({ variant: "outline", size: "sm" }),
+                      )}
+                    >
+                      Editar
+                    </Link>
+                  )}
+                  {canManage && (
+                    <Button
+                      variant={dealership.isActive ? "destructive" : "default"}
+                      size="sm"
+                      disabled={statusMutation.isPending}
+                      onClick={() => {
+                        setStatusDialogError(null);
+                        setStatusDialogId(dealership.id);
+                      }}
+                    >
+                      {dealership.isActive ? "Deshabilitar" : "Habilitar"}
+                    </Button>
+                  )}
+                  <Link
+                    href={`/admin/dealerships/${dealership.id}`}
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "sm" }),
+                      "gap-1",
+                    )}
+                  >
+                    Ver detalle
+                  </Link>
+                </div>
+              </>
+            );
+          }}
+        />
+
+        {meta && meta.totalPages > 1 && (
+          <AdminTablePagination
+            page={meta.page}
+            totalPages={meta.totalPages}
+            total={meta.total}
+            isFetching={dealershipsQuery.isFetching}
+            onPageChange={(next) => {
+              setPage(next);
+              setExpandedId(null);
+            }}
+          />
+        )}
+      </AdminDirectoryState>
 
       <AdminStatusChangeDialog
         open={statusDialogId !== null}

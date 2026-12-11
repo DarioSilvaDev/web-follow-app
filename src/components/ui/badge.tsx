@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 // Estados semánticos como pill TINTADO (Design System Autentia):
 // fondo del tono al 10-15%, borde al 40-50% y texto en color de primer plano.

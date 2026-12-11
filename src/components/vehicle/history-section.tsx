@@ -11,6 +11,7 @@
 
 import { ClipboardList, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import {
   Card,
   CardContent,
@@ -18,6 +19,7 @@ import {
   CardHeader,
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { combinedPageMeta } from "@/lib/pagination";
 import { mergeHistory } from "@/lib/vehicle-history";
 import type { VehicleHistoryResponse } from "@/types/vehicle";
 import { HistoryTimeline } from "@/components/vehicle/history-timeline";
@@ -27,20 +29,39 @@ interface HistorySectionProps {
   history?: VehicleHistoryResponse;
   isLoading: boolean;
   isError: boolean;
+  /** Refetch en curso (cambio de página con keepPreviousData). */
+  isFetching?: boolean;
   refetch: () => void;
   vehicleId: string;
+  /** Página pedida (la misma aplica a las 4 fuentes). */
+  page?: number;
+  /** Si se provee, se renderiza el paginador cuando hay más de una página. */
+  onPageChange?: (page: number) => void;
 }
 
 export function HistorySection({
   history,
   isLoading,
   isError,
+  isFetching = false,
   refetch,
   vehicleId,
+  page = 1,
+  onPageChange,
 }: HistorySectionProps) {
   // El conteo real lo calcula el merge compartido; acá solo se necesita para
   // el encabezado/estados (misma semántica que antes: 4 fuentes → > 0 entradas).
   const entryCount = history ? mergeHistory(history).length : 0;
+  // Las 4 fuentes comparten page/limit: para el paginador se combinan
+  // (total = suma, totalPages = máximo de la sección más profunda).
+  const historyMeta = history
+    ? combinedPageMeta([
+        history.transfers,
+        history.mileages,
+        history.ownerships,
+        history.careEpisodes,
+      ])
+    : undefined;
 
   return (
     <Card>
@@ -97,7 +118,22 @@ export function HistorySection({
             className="py-6"
           />
         ) : (
-          <HistoryTimeline history={history} vehicleId={vehicleId} />
+          <>
+            <HistoryTimeline history={history} vehicleId={vehicleId} />
+            {onPageChange &&
+              historyMeta &&
+              historyMeta.totalPages > 1 && (
+                <div className="mt-4 rounded-lg border">
+                  <AdminTablePagination
+                    page={page}
+                    totalPages={historyMeta.totalPages}
+                    total={historyMeta.total}
+                    isFetching={isFetching}
+                    onPageChange={onPageChange}
+                  />
+                </div>
+              )}
+          </>
         )}
       </CardContent>
     </Card>

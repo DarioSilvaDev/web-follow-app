@@ -20,6 +20,7 @@ import { useActiveContext } from "@/hooks/use-active-context";
 import { useAuth } from "@/hooks/use-auth";
 import { canInWorkshop } from "@/lib/admin-access";
 import { vehicleClaimApi } from "@/lib/api";
+import { vehicleClaimKeys } from "@/lib/query-keys";
 import {
   CLAIM_PANEL_APPROVE_NO_ACCOUNT,
   CLAIM_PANEL_NO_PERMISSION,
@@ -91,14 +92,14 @@ export default function ReclamoDetailPage() {
   const [dialogError, setDialogError] = useState<string | null>(null);
 
   const detailQuery = useQuery({
-    queryKey: ["vehicle-claims", "detail", id],
+    queryKey: vehicleClaimKeys.detail(id),
     queryFn: () => vehicleClaimApi.getClaim(id),
     enabled: canList && workshopId !== null,
     retry: false,
   });
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["vehicle-claims"] });
+    queryClient.invalidateQueries({ queryKey: vehicleClaimKeys.all });
 
   const approveMutation = useMutation({
     mutationFn: () => vehicleClaimApi.approveClaim(id),

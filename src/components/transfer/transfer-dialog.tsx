@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -21,8 +21,9 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
+import dynamic from "next/dynamic";
 import { vehicleApi } from "@/lib/api";
-import { invalidateVehicleViews } from "@/lib/query-keys";
+import { invalidateVehicleViews, transferKeys, vehicleKeys } from "@/lib/query-keys";
 import {
   createTransferErrorMessage,
   pendingTransferMessage,
@@ -34,8 +35,27 @@ import {
   TRANSFER_RECIPIENT_EMPTY_MESSAGE,
 } from "@/lib/transfer-recipient";
 import type { TransferRecipient, Vehicle } from "@/types/vehicle";
-import { cn } from "cn";
-import { QrTransferPanel } from "@/components/transfer/qr-transfer-panel";
+import { cn } from "@/lib/utils";
+
+// El panel QR (qrcode.react + countdown) se descarga recién al abrir el modo
+// QR, no al montar el diálogo de transferencia.
+const QrTransferPanel = dynamic(
+  () =>
+    import("@/components/transfer/qr-transfer-panel").then(
+      (mod) => mod.QrTransferPanel,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <p
+        className="py-6 text-center text-sm text-muted-foreground"
+        role="status"
+      >
+        Cargando panel QR…
+      </p>
+    ),
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Fase 1 / D-084: diálogo compartido de transferencia.
@@ -166,7 +186,7 @@ function TransferDialogForm({
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<TransferFormValues>({
     resolver: zodResolver(transferFormSchema),
@@ -176,6 +196,10 @@ function TransferDialogForm({
       notes: "",
     },
   });
+
+  // Suscripción acotada al vehículo elegido: evita el `watch()` global de
+  // RHF (React Compiler no puede memoizar ese API de forma segura).
+  const selectedVehicleId = useWatch({ control, name: "vehicleId" });
 
   const isPanelMode = Boolean(vehicles);
 
@@ -274,7 +298,7 @@ function TransferDialogForm({
 
   // Vehículo activo del modo QR (detalle: fijo; panel: el seleccionado).
   const watchedVehicleId =
-    vehicle?.id ?? (isPanelMode ? watch("vehicleId") : undefined);
+    vehicle?.id ?? (isPanelMode ? selectedVehicleId : undefined);
   const qrVehicle =
     vehicle ?? vehicles?.find((v) => v.id === watchedVehicleId) ?? null;
 
@@ -329,8 +353,8 @@ function TransferDialogForm({
       });
       // Refresca listas del panel + timeline del detalle (la nueva
       // transferencia pendiente aparece en el historial del vehículo).
-      queryClient.invalidateQueries({ queryKey: ["transfers"] });
-      queryClient.invalidateQueries({ queryKey: ["vehicle"] });
+      queryClient.invalidateQueries({ queryKey: transferKeys.all });
+      queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
       onSuccess?.();
       onOpenChange(false);
     } catch (error) {
@@ -338,7 +362,7 @@ function TransferDialogForm({
       // Ajuste 3c UX: ya no sos owner (raza) → invalidar para que el CTA y
       // la lista de vehículos propios se resincronicen.
       if (transferErrorStatus(error) === 403) {
-        queryClient.invalidateQueries({ queryKey: ["vehicle"] });
+        queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
         invalidateVehicleViews(queryClient);
       }
     }
@@ -356,7 +380,7 @@ function TransferDialogForm({
           key={`qr-${qrVehicle?.id ?? "no-vehicle"}`}
           vehicle={qrVehicle}
           onMutationEnd={() => {
-            queryClient.invalidateQueries({ queryKey: ["vehicle"] });
+            queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
             invalidateVehicleViews(queryClient);
             onSuccess?.();
           }}
@@ -370,7 +394,7 @@ function TransferDialogForm({
             vehicle={qrVehicle}
             purpose="take"
             onMutationEnd={() => {
-              queryClient.invalidateQueries({ queryKey: ["vehicle"] });
+              queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
               invalidateVehicleViews(queryClient);
               onSuccess?.();
             }}

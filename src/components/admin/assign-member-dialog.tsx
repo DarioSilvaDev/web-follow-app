@@ -31,9 +31,13 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { useDebounce } from "@/hooks/use-debounce";
 import { adminApi } from "@/lib/api";
+import {
+  adminEntityKeys,
+  adminEntitySearchKey,
+} from "@/lib/query-keys";
 import {
   resolveAddMemberError,
   resolveListEntityRolesError,
@@ -134,7 +138,7 @@ export function AssignMemberDialog({
     open && !lockedEntity && debouncedSearch.trim().length >= 2;
 
   const resultsQuery = useQuery({
-    queryKey: ["admin-entity-search", entityType, debouncedSearch.trim()],
+    queryKey: adminEntitySearchKey(entityType, debouncedSearch.trim()),
     queryFn: async (): Promise<
       { id: string; name: string; taxId: string | null }[]
     > => {
@@ -162,7 +166,7 @@ export function AssignMemberDialog({
   });
 
   const rolesQuery = useQuery({
-    queryKey: ["admin-entity-roles", entityType, entityId],
+    queryKey: adminEntityKeys(entityType, entityId).roles(),
     queryFn: () =>
       entityType === "workshop"
         ? adminApi.listWorkshopRoles(entityId as string)
@@ -181,7 +185,7 @@ export function AssignMemberDialog({
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({
-        queryKey: ["admin-entity-members", entityType, entityId],
+        queryKey: adminEntityKeys(entityType, entityId).members(),
       });
       setDialogError(null);
       const reactivated = data?.reactivated === true;

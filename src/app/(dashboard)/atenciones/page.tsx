@@ -5,6 +5,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Loader2, Plus, RotateCw, Search, Store, Wrench, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PERMISSIONS } from "@/constants/permissions";
+import { Can } from "@/components/auth/can";
 import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import { CareEpisodeTable } from "@/components/care-episode/care-episode-table";
 import { BranchRequiredCallout } from "@/components/workshop/branch-required-callout";
@@ -22,7 +24,8 @@ import {
   useWorkshopBranchReadiness,
 } from "@/hooks/use-workshop-branch-readiness";
 import { careEpisodeApi } from "@/lib/api";
-import { MEDIA_STALE_TIME } from "@/lib/constants";
+import { SIGNED_MEDIA_REFETCH_MS } from "@/lib/constants";
+import { careEpisodeKeys } from "@/lib/query-keys";
 import { formatLicensePlateInput } from "@/lib/license-plate";
 
 // ---------------------------------------------------------------------------
@@ -98,7 +101,7 @@ export default function AtencionesPage() {
   }
 
   const listQuery = useQuery({
-    queryKey: ["care-episode-list", workshopId, page, effectiveQ],
+    queryKey: careEpisodeKeys.list(workshopId, page, effectiveQ),
     queryFn: () =>
       careEpisodeApi.listCareEpisodes({
         page,
@@ -112,8 +115,16 @@ export default function AtencionesPage() {
     retry: false,
     placeholderData: keepPreviousData,
     // Las URLs firmadas vencen en ~1 h: refetch preventivo como en el widget.
-    refetchInterval: MEDIA_STALE_TIME,
+    refetchInterval: SIGNED_MEDIA_REFETCH_MS,
   });
+
+  // Página fuera de rango (p. ej. tras una baja o cambio de filtro): el
+  // backend responde data: [] con meta coherente → volver a la última válida.
+  // Ajuste de estado durante el render (patrón del repo, sin useEffect).
+  const listMeta = listQuery.data?.meta;
+  if (listMeta && listMeta.totalPages > 0 && page > listMeta.totalPages) {
+    setPage(listMeta.totalPages);
+  }
 
   // Sin taller seleccionado: WORKSHOP-only por diseño (D-024 A2 / D-035).
   if (workshopId === null) {
@@ -164,12 +175,14 @@ export default function AtencionesPage() {
                   </Link>
                 ) : undefined
               : items.length > 0 || effectiveQ !== "" ? (
-                <Link href="/atenciones/nueva" className="w-full sm:w-auto">
-                  <Button className="min-h-11 w-full justify-center px-5">
-                    <Plus className="mr-1.5" aria-hidden="true" />
-                    Registrar servicio
-                  </Button>
-                </Link>
+                <Can perform={PERMISSIONS.careEpisodeCreate}>
+                  <Link href="/atenciones/nueva" className="w-full sm:w-auto">
+                    <Button className="min-h-11 w-full justify-center px-5">
+                      <Plus className="mr-1.5" aria-hidden="true" />
+                      Registrar servicio
+                    </Button>
+                  </Link>
+                </Can>
               ) : undefined
           }
         />
@@ -301,9 +314,14 @@ export default function AtencionesPage() {
                 }
                 action={
                   isBranchBlocked ? undefined : (
-                    <Link href="/atenciones/nueva" className={buttonVariants()}>
-                      Registrar servicio
-                    </Link>
+                    <Can perform={PERMISSIONS.careEpisodeCreate}>
+                      <Link
+                        href="/atenciones/nueva"
+                        className={buttonVariants()}
+                      >
+                        Registrar servicio
+                      </Link>
+                    </Can>
                   )
                 }
               />

@@ -24,7 +24,7 @@ import {
   ScanLine,
   X,
 } from "lucide-react";
-import { Html5Qrcode } from "html5-qrcode";
+import type { Html5Qrcode } from "html5-qrcode";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import {
@@ -75,15 +75,21 @@ export default function ScannerPage() {
   };
 
   const startScanner = async () => {
-    if (!document.getElementById(videoContainerId)) {
-      setCameraError("No se pudo montar la vista de cámara.");
-      return;
-    }
     setCameraError(null);
-    const scanner = new Html5Qrcode(videoContainerId);
-    scannerRef.current = scanner;
+    // Monta la vista de cámara antes de crear el scanner: html5-qrcode
+    // necesita el elemento en el DOM.
     setScanning(true);
     try {
+      // Carga diferida: la librería del escáner (pesada) recién se descarga
+      // cuando el usuario inicia la cámara, no al abrir la página.
+      const { Html5Qrcode } = await import("html5-qrcode");
+      if (!document.getElementById(videoContainerId)) {
+        // Se desmontó mientras cargaba el chunk (navegación/stop).
+        setScanning(false);
+        return;
+      }
+      const scanner = new Html5Qrcode(videoContainerId);
+      scannerRef.current = scanner;
       await scanner.start(
         { facingMode: { ideal: "environment" } },
         {

@@ -39,7 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { vehicleApi } from "@/lib/api";
 import {
   consignmentScheduleLabel,

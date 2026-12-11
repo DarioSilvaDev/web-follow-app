@@ -80,6 +80,7 @@ import { Select } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { adminApi, isHTTPError } from "@/lib/api";
+import { adminUserKeys } from "@/lib/query-keys";
 import { can } from "@/lib/admin-access";
 import { formatAdminDate } from "@/lib/admin-status";
 import {
@@ -124,14 +125,14 @@ export default function AdminUserDetailPage() {
   };
 
   const userQuery = useQuery({
-    queryKey: ["admin-user", userId],
+    queryKey: adminUserKeys.detail(userId),
     queryFn: () => adminApi.getUser(userId ?? ""),
     enabled: Boolean(userId),
     retry: false,
   });
 
   const rolesQuery = useQuery({
-    queryKey: ["admin-roles"],
+    queryKey: adminUserKeys.roles(),
     queryFn: () => adminApi.listRoles(),
     enabled: Boolean(userId),
     retry: false,
@@ -141,8 +142,8 @@ export default function AdminUserDetailPage() {
     mutationFn: (status: "active" | "suspended") =>
       adminApi.updateUserStatus(userId ?? "", { status }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-user", userId] });
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.detail(userId) });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.all });
       showBanner("success", "Estado del usuario actualizado.");
     },
     onError: (error) => {
@@ -154,8 +155,8 @@ export default function AdminUserDetailPage() {
     mutationFn: (roleId: string) =>
       adminApi.assignUserRole({ userId: userId ?? "", roleId }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-user", userId] });
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.detail(userId) });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.all });
       setSelectedRoleId("");
       showBanner("success", "Rol asignado al usuario.");
     },
@@ -168,8 +169,8 @@ export default function AdminUserDetailPage() {
     mutationFn: (roleId: string) =>
       adminApi.revokeUserRole({ userId: userId ?? "", roleId }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-user", userId] });
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.detail(userId) });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.all });
       showBanner("success", "Rol quitado al usuario.");
     },
     onError: (error) => {
@@ -195,7 +196,7 @@ export default function AdminUserDetailPage() {
   const deleteMutation = useMutation({
     mutationFn: () => adminApi.deleteUser(userId ?? ""),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      queryClient.invalidateQueries({ queryKey: adminUserKeys.all });
       router.push("/admin/users");
     },
     onError: (error) => {

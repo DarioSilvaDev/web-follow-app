@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Car, Plus, RotateCw, Search, X } from "lucide-react";
 import { vehicleApi } from "@/lib/api";
 import { vehicleKeys } from "@/lib/query-keys";
+import { isVehicleOwner } from "@/lib/vehicle-ownership";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { typeScale } from "@/components/ui/type-scale";
@@ -14,28 +15,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { VehicleCard } from "@/components/vehicle/vehicle-card";
 import { useAuth } from "@/hooks/use-auth";
 import { useDebounce } from "@/hooks/use-debounce";
-import type { Vehicle } from "@/types/vehicle";
 
 const PAGE = 1;
 const LIMIT = 20;
 const DEBOUNCE_MS = 300;
 /** D-044 / RF-1: same normalization as backend — < 2 chars (after trim) → no filter. */
 const MIN_SEARCH_LENGTH = 2;
-
-/**
- * D-039 / RF-1: only the OWNER can edit. The list returns active ownerships
- * (endsAt === null) with `userId` y `type`. We match the ownership to the
- * CURRENT user id (not just any "owner" row) so a future co_owner/company
- * holder does not see the Edit button for the real owner's row.
- */
-function isVehicleOwner(vehicle: Vehicle, userId: string | undefined): boolean {
-  if (!userId) return false;
-  return (
-    vehicle.ownerships?.some(
-      (o) => o.userId === userId && o.type === "owner" && !o.endsAt,
-    ) ?? false
-  );
-}
 
 export default function VehiclesPage() {
   const { user } = useAuth();

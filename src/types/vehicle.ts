@@ -8,6 +8,7 @@
  */
 
 import type { CareEpisodeVerification } from "./care-episode";
+import type { MaybePaginated, Paginated } from "./pagination";
 
 export type VehicleOwnershipType = "owner" | "co_owner" | "company";
 
@@ -224,6 +225,12 @@ export interface VehicleTransferListItem {
 }
 
 /**
+ * `GET vehicles/transfers/incoming|outgoing` → `{ data, meta }` (contrato
+ * paginado). Defaults del backend: page 1, limit 20, máximo 100.
+ */
+export type VehicleTransfersResponse = Paginated<VehicleTransferListItem>;
+
+/**
  * Fase 1: respuesta de las mutaciones de transferencia (accept/reject/cancel/
  * POST :id/transfer). El backend devuelve la fila cruda de Prisma (sin
  * `vehicle`/`fromUser`/`toUser` anidados) — el frontend NO consume esta
@@ -366,13 +373,29 @@ export interface VehicleCareEpisode {
  * desc by its own timestamp (transfers.createdAt, mileages.recordedAt,
  * ownerships.startsAt, careEpisodes por D-070). The frontend merges them
  * (D-052). La iteración 2-3 agrega `careEpisodes` (aditivo, D-069).
+ *
+ * Contrato paginado: cada fuente es su propia página (`{ data, meta }`) y la
+ * misma `?page&limit` aplica a las cuatro. Por eso el timeline mergeado de una
+ * página NO es globalmente cronológico entre páginas: es la página N de cada
+ * fuente ordenada desc.
  */
 export interface VehicleHistoryResponse {
-  transfers: VehicleTransfer[];
-  mileages: VehicleMileage[];
-  ownerships: VehicleOwnership[];
+  transfers: Paginated<VehicleTransfer>;
+  mileages: Paginated<VehicleMileage>;
+  ownerships: Paginated<VehicleOwnership>;
   /** Iteración 2-3: episodios owner + workshop (ya ordenados por D-070). */
-  careEpisodes: VehicleCareEpisode[];
+  careEpisodes: Paginated<VehicleCareEpisode>;
+}
+
+/**
+ * Forma cruda tolerante del historial (transición de deploy): el backend
+ * viejo devolvía arrays planos. Solo la usa `src/lib/api.ts` para normalizar.
+ */
+export interface VehicleHistoryRawResponse {
+  transfers: MaybePaginated<VehicleTransfer>;
+  mileages: MaybePaginated<VehicleMileage>;
+  ownerships: MaybePaginated<VehicleOwnership>;
+  careEpisodes: MaybePaginated<VehicleCareEpisode>;
 }
 
 // ---------------------------------------------------------------------------

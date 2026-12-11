@@ -6,7 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 /**
  * Stepper de 3 pasos + shell de Card del wizard de reclamo (F-1, copy §1.1).

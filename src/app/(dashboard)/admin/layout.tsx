@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 /**
  * Gate UX del workspace admin (feature "Onboarding administrado de
@@ -23,27 +23,34 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { PERMISSIONS } from "@/constants/permissions";
 import { AdminContextIndicator } from "@/components/admin/admin-context-indicator";
 import { useAuth } from "@/hooks/use-auth";
-import { can, hasAdminAccess } from "@/lib/admin-access";
-import { cn } from "cn";
+import { usePermission } from "@/hooks/use-permission";
+import { hasAdminAccess } from "@/lib/admin-access";
+import { cn } from "@/lib/utils";
 
 /** Secciones del hub de navegación admin (permiso backend por sección). */
 const ADMIN_SECTIONS = [
   {
     href: "/admin/dealerships",
     label: "Concesionarias",
-    permission: "admin.dealerships.list",
+    permission: PERMISSIONS.adminDealershipsList,
   },
   {
     href: "/admin/workshops",
     label: "Talleres",
-    permission: "admin.workshops.list",
+    permission: PERMISSIONS.adminWorkshopsList,
   },
   {
     href: "/admin/users",
     label: "Usuarios",
-    permission: "admin.users.list",
+    permission: PERMISSIONS.adminUsersList,
+  },
+  {
+    href: "/admin/permissions",
+    label: "Permisos",
+    permission: PERMISSIONS.adminPermissionsList,
   },
 ] as const;
 
@@ -55,6 +62,7 @@ export default function AdminLayout({
   const router = useRouter();
   const pathname = usePathname();
   const { status, user } = useAuth();
+  const { can } = usePermission();
 
   useEffect(() => {
     if (status !== "loading" && !hasAdminAccess(user)) {
@@ -71,9 +79,7 @@ export default function AdminLayout({
   }
 
   // El gate de workspace ya garantizó hasAdminAccess(user) → user no null.
-  const sections = ADMIN_SECTIONS.filter((section) =>
-    can(user, section.permission),
-  );
+  const sections = ADMIN_SECTIONS.filter((section) => can(section.permission));
   const isSectionActive = (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
 

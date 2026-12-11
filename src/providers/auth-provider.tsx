@@ -1,15 +1,22 @@
 "use client";
 
-import { createContext, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { SessionUser } from "@/types/auth";
-import { authApi } from "@/lib/api";
 import { clearActiveContext } from "@/lib/active-context";
+import {
+  sessionQueryKey,
+  sessionQueryOptions,
+  useSessionQuery,
+} from "@/hooks/use-session-query";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
 export interface AuthContextValue {
   status: AuthStatus;
   user: SessionUser | null;
+  /** true si GET /auth/me falló (red caída o 401 sin sesión recuperable). */
+  isSessionError: boolean;
   /** Reload session from /auth/me (called after login, etc.) */
   refreshSession: () => Promise<SessionUser | null>;
   /** Load session and return the user (or null) */
@@ -20,39 +27,47 @@ export interface AuthContextValue {
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
-function Splash() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30">
-      <div className="h-6 w-6 animate-spin rounded-full border-2 border-border border-t-foreground" />
-    </div>
-  );
-}
-
+/**
+ * Fachada de la sesión sobre la ÚNICA query de identidad (`["session"]`,
+ * ver use-session-query.ts).
+ *
+ * - `status`: `isPending → "loading"`, datos → `"authenticated"`,
+ *   error o sin datos → `"unauthenticated"`.
+ * - `refreshSession()` / `loadSession()`: refetch forzado de esa query
+ *   (staleTime 0), así actualizan a TODOS los consumidores a la vez.
+ * - `clearSession()`: deja la query en null (logout) y resetea el contexto
+ *   activo.
+ *
+ * No crea estado propio: cualquier observer de `["session"]` (p. ej.
+ * useSessionPermissions) ve exactamente la misma identidad.
+ */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [status, setStatus] = useState<AuthStatus>("loading");
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const mountedRef = useRef(true);
+  const queryClient = useQueryClient();
+  const { data, isPending, isError } = useSessionQuery();
+
+  const status: AuthStatus = isPending
+    ? "loading"
+    : isError || !data
+      ? "unauthenticated"
+      : "authenticated";
 
   const loadSession = useCallback(async (): Promise<SessionUser | null> => {
     try {
-      const me = await authApi.me();
-      if (mountedRef.current) {
-        setUser(me);
-        setStatus("authenticated");
-      }
-      return me;
+      // staleTime 0: refreshSession SIEMPRE revalida contra el backend. Sin
+      // este override, fetchQuery devolvería la caché fresca sin ir a la red.
+      return await queryClient.fetchQuery({
+        ...sessionQueryOptions(),
+        staleTime: 0,
+      });
     } catch {
-      if (mountedRef.current) {
-        setUser(null);
-        setStatus("unauthenticated");
-      }
       return null;
     }
-  }, []);
+  }, [queryClient]);
 
-  const refreshSession = useCallback(async () => {
-    return await loadSession();
-  }, [loadSession]);
+  const refreshSession = useCallback(
+    async (): Promise<SessionUser | null> => loadSession(),
+    [loadSession],
+  );
 
   const clearSession = useCallback(() => {
     // F-020 / RF-3 + milstone consignación (D-TL-12): logout resetea el
@@ -60,27 +75,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // login hereda un contexto stale y toda la navegación PERSONAL falla
     // con 403 INVALID_CONTEXT (ContextResolver, D-020).
     clearActiveContext();
-    setUser(null);
-    setStatus("unauthenticated");
-  }, []);
+    // Identidad en null → los consumidores pasan a "unauthenticated" sin
+    // flash de loading. No se remueve la entrada: el observer activo
+    // dispararía un GET /auth/me inmediato post-logout. El próximo login la
+    // repuebla con refreshSession().
+    queryClient.setQueryData(sessionQueryKey, null);
+  }, [queryClient]);
 
-  // Bootstrap: load session once on mount (fetch-on-mount pattern)
-  useEffect(() => {
-    mountedRef.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- session bootstrap from external API on mount is the intended fetch-on-mount pattern
-    loadSession();
-
-    return () => {
-      mountedRef.current = false;
-    };
-  }, [loadSession]);
-
-  return (
-    <AuthContext.Provider
-      value={{ status, user, refreshSession, loadSession, clearSession }}
-    >
-      {/* Linear loading: avoid flashing login page while session resolves */}
-      {status === "loading" ? <Splash /> : children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({
+      status,
+      user: data ?? null,
+      isSessionError: isError,
+      refreshSession,
+      loadSession,
+      clearSession,
+    }),
+    [status, data, isError, refreshSession, loadSession, clearSession],
   );
+
+  // Siempre renderiza children: el bootstrap de sesión corre en segundo plano.
+  // Los consumidores deciden qué hacer con `status` (los gates de rutas
+  // protegidas muestran su splash; las rutas públicas renderizan de una, sin
+  // esperar el roundtrip de /auth/me ni bloquear el SSR del contenido).
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

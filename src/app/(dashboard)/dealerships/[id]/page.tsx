@@ -30,17 +30,20 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { LoadingState } from "@/components/ui/loading-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DealershipExhibitionSection } from "@/components/dealership/dealership-exhibition-section";
 import { DealershipMembersSection } from "@/components/dealership/dealership-members-section";
 import { dealershipApi } from "@/lib/api";
+import { dealershipKeys } from "@/lib/query-keys";
 
 export default function DealershipDetailPage() {
   const params = useParams<{ id: string }>();
   const dealershipId = params.id;
 
   const dealershipQuery = useQuery({
-    queryKey: ["dealership", dealershipId],
+    queryKey: dealershipKeys.detail(dealershipId),
     queryFn: () => dealershipApi.get(dealershipId),
   });
 
@@ -65,9 +68,8 @@ export default function DealershipDetailPage() {
 
       {dealershipQuery.isLoading && (
         <Card>
-          <CardContent className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
-            Cargando concesionaria…
+          <CardContent>
+            <LoadingState compact label="Cargando concesionaria…" />
           </CardContent>
         </Card>
       )}
@@ -89,7 +91,7 @@ export default function DealershipDetailPage() {
       )}
 
       {!isNotFound && dealershipQuery.isError && (
-        <EmptyState
+        <ErrorState
           icon={Store}
           title="No se pudo cargar la concesionaria"
           description={

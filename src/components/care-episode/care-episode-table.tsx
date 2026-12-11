@@ -34,7 +34,7 @@ import {
   Eye,
   Gauge,
 } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SIGNED_URL_REFRESH_THRESHOLD_MS } from "@/lib/constants";
 import { formatDate, formatDateOnly } from "@/lib/format-date";

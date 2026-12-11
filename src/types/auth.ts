@@ -28,6 +28,13 @@ export interface SessionUser {
   phoneAreaCode?: string | null;
   phoneNationalNumber?: string | null;
   roles: Array<{ id: string; type: string; name: string; permissions?: string[] }>;
+  /**
+   * Forma plana forward-compatible del array de permisos. El backend actual
+   * los expone anidados en `roles[]` / `workshopMemberships[].role`; si en el
+   * futuro devuelve `permissions: string[]` directo, el resolvedor lo consume
+   * sin cambios. Opcional por compatibilidad con sesiones cacheadas viejas.
+   */
+  permissions?: string[];
   workshopMemberships: Array<{
     workshopId: string;
     workshop: { id: string; name: string };
@@ -54,7 +61,13 @@ export interface SessionUser {
     dealershipName: string;
     logoUrl?: string | null;
     /** Contrato real de GET /auth/me (§28 §3.4): objeto de rol, espejo de workshopMemberships. */
-    role: { id: string; code: string; name: string };
+    role: {
+      id: string;
+      code: string;
+      name: string;
+      /** Opcional: hoy el backend no lo expone; el gate cae al fallback seguro. */
+      permissions?: string[];
+    };
   }>;
   /**
    * Impersonación (D-016): presentes SOLO cuando la sesión es una

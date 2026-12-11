@@ -62,6 +62,17 @@ vi.mock("@/components/transfer/transfer-dialog", () => ({
   ),
 }));
 
+// Permisos de UI: permitir todas las acciones en tests de esta página.
+vi.mock("@/hooks/use-session-permissions", () => ({
+  useSessionPermissions: () => ({
+    can: () => true,
+    isSessionLoading: false,
+    permissions: new Set<string>(),
+    canAll: vi.fn(),
+    canAny: vi.fn(),
+  }),
+}));
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
@@ -130,6 +141,23 @@ function emptyMeta() {
   return { total: 0, page: 1, limit: 100, totalPages: 0 };
 }
 
+/** Envelope paginado del backend (`{ data, meta }`) para las listas. */
+function pageOf<T>(
+  data: T[],
+  meta?: Partial<{ total: number; page: number; limit: number; totalPages: number }>,
+) {
+  return {
+    data,
+    meta: {
+      total: data.length,
+      page: 1,
+      limit: 20,
+      totalPages: data.length > 0 ? 1 : 0,
+      ...meta,
+    },
+  };
+}
+
 let PanelPage: React.ComponentType;
 
 beforeEach(async () => {
@@ -161,8 +189,8 @@ function renderPage() {
 
 describe("Transferencias panel page (Fase 1 / D-078)", () => {
   it("renderiza pestañas y las recibidas por defecto (sin email de la contraparte)", async () => {
-    mockListIncoming.mockResolvedValue([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
 
     renderPage();
 
@@ -188,10 +216,10 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("muestra notas cuando existen", async () => {
-    mockListIncoming.mockResolvedValue([
-      makeIncoming({ notes: "Entrega de llaves al mediodía" }),
-    ]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(
+      pageOf([makeIncoming({ notes: "Entrega de llaves al mediodía" })]),
+    );
+    mockListOutgoing.mockResolvedValue(pageOf([]));
 
     renderPage();
 
@@ -201,8 +229,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("cambia a la pestaña Enviadas y muestra receptor + Cancelar", async () => {
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([makeOutgoing()]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([makeOutgoing()]));
 
     renderPage();
 
@@ -221,8 +249,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("estado vacío de recibidas", async () => {
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
 
     renderPage();
 
@@ -236,8 +264,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("Ajuste 4 UX (§6.7): estado vacío de Enviadas con CTA 'Transferir vehículo'", async () => {
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
     mockListVehicles.mockResolvedValue({ data: [], meta: emptyMeta() });
 
     renderPage();
@@ -262,8 +290,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
 
   it("Ajuste 3b UX: hash #enviadas abre el panel en la pestaña Enviadas", async () => {
     window.location.hash = "#enviadas";
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([makeOutgoing()]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([makeOutgoing()]));
 
     renderPage();
 
@@ -279,8 +307,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   it("error de carga + Reintentar recupera la lista", async () => {
     mockListIncoming
       .mockRejectedValueOnce({ status: 500 })
-      .mockResolvedValueOnce([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([]);
+      .mockResolvedValueOnce(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
 
     renderPage();
 
@@ -294,8 +322,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("acepta con confirmación y refresca la lista", async () => {
-    mockListIncoming.mockResolvedValue([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
     mockAcceptTransfer.mockResolvedValue({ id: "t1", status: "accepted" });
 
     renderPage();
@@ -319,8 +347,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("Ajuste 6 UX: aceptar muestra banner inline e invalida AMBAS listas y ['vehicles']", async () => {
-    mockListIncoming.mockResolvedValue([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([makeOutgoing()]);
+    mockListIncoming.mockResolvedValue(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([makeOutgoing()]));
     mockAcceptTransfer.mockResolvedValue({ id: "t1", status: "accepted" });
     mockListVehicles.mockResolvedValue({ data: [], meta: emptyMeta() });
     const { invalidateSpy } = renderPage();
@@ -348,8 +376,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("rechaza con confirmación", async () => {
-    mockListIncoming.mockResolvedValue([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
     mockRejectTransfer.mockResolvedValue({ id: "t1", status: "rejected" });
 
     renderPage();
@@ -371,8 +399,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("cancela una transferencia enviada con confirmación ('Sí, cancelar solicitud' / 'Volver')", async () => {
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([makeOutgoing()]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([makeOutgoing()]));
     mockCancelTransfer.mockResolvedValue({ id: "t2", status: "cancelled" });
 
     renderPage();
@@ -398,8 +426,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("Ajuste 5 UX: doble-submit bloqueado — spinner 'Cancelando…' y botones deshabilitados", async () => {
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([makeOutgoing()]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([makeOutgoing()]));
     let resolveCancel!: (value: unknown) => void;
     mockCancelTransfer.mockImplementation(
       () =>
@@ -431,8 +459,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("error 400 expirada: mensaje por item y cierra la confirmación", async () => {
-    mockListIncoming.mockResolvedValue([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
     mockAcceptTransfer.mockRejectedValue({
       status: 400,
       message: "Transfer has expired",
@@ -455,8 +483,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("error 403 no-dirigida en recibidas", async () => {
-    mockListIncoming.mockResolvedValue([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
     mockAcceptTransfer.mockRejectedValue({
       status: 403,
       message: "This transfer is not addressed to you",
@@ -477,10 +505,10 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
 
   it("Ajuste 1 UX (§6.5): pending con expiresAt pasado se muestra 'Expirada' (recomputo client-side)", async () => {
     const past = new Date(Date.now() - 60_000).toISOString();
-    mockListIncoming.mockResolvedValue([
-      makeIncoming({ status: "pending", expiresAt: past }),
-    ]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(
+      pageOf([makeIncoming({ status: "pending", expiresAt: past })]),
+    );
+    mockListOutgoing.mockResolvedValue(pageOf([]));
 
     renderPage();
 
@@ -499,10 +527,10 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
 
   it("Ajuste 2 UX (§6.4/D-092): Enviadas expirada conserva 'Cancelar' (desbloquea el vehículo)", async () => {
     const past = new Date(Date.now() - 60_000).toISOString();
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([
-      makeOutgoing({ status: "pending", expiresAt: past }),
-    ]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(
+      pageOf([makeOutgoing({ status: "pending", expiresAt: past })]),
+    );
 
     renderPage();
 
@@ -516,8 +544,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("CTA 'Transferir vehículo' abre el diálogo con los vehículos propios", async () => {
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
     mockListVehicles.mockResolvedValue({ data: [makeVehicle()], meta: emptyMeta() });
 
     renderPage();
@@ -536,8 +564,8 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("filtra vehículos ajenos (no los lista como transferibles)", async () => {
-    mockListIncoming.mockResolvedValue([]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
     mockListVehicles.mockResolvedValue({
       data: [
         makeVehicle({
@@ -569,12 +597,40 @@ describe("Transferencias panel page (Fase 1 / D-078)", () => {
   });
 
   it("muestra 'Pendiente' como badge y fecha de pedido", async () => {
-    mockListIncoming.mockResolvedValue([makeIncoming()]);
-    mockListOutgoing.mockResolvedValue([]);
+    mockListIncoming.mockResolvedValue(pageOf([makeIncoming()]));
+    mockListOutgoing.mockResolvedValue(pageOf([]));
 
     renderPage();
 
     expect(await screen.findByText("Pendiente")).toBeInTheDocument();
     expect(screen.getByText(/Pedido el/)).toBeInTheDocument();
+  });
+
+  it("pagina las recibidas con la meta del backend (page/limit en la query)", async () => {
+    mockListIncoming
+      .mockResolvedValueOnce(
+        pageOf([makeIncoming()], { total: 21, page: 1, totalPages: 2 }),
+      )
+      .mockResolvedValueOnce(
+        pageOf([makeIncoming({ id: "t9", vehicle: { id: "v9", licensePlate: "ZZZ999" } })], {
+          total: 21,
+          page: 2,
+          totalPages: 2,
+        }),
+      );
+    mockListOutgoing.mockResolvedValue(pageOf([]));
+
+    renderPage();
+
+    await screen.findByText("ABC123");
+    await userEvent.click(screen.getByRole("button", { name: /siguiente/i }));
+
+    await waitFor(() => {
+      expect(mockListIncoming).toHaveBeenLastCalledWith({
+        page: 2,
+        limit: 20,
+      });
+    });
+    expect(await screen.findByText("ZZZ999")).toBeInTheDocument();
   });
 });

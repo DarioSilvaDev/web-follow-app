@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 /**
  * shadcn-style wrapper over @base-ui/react/tabs (base-nova, NO Radix).

@@ -21,16 +21,18 @@
  */
 
 import Link from "next/link";
+import { PERMISSIONS } from "@/constants/permissions";
 import { Car, FileText, Link2, Plus, Store, Users, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useActiveContext } from "@/hooks/use-active-context";
+import { useSessionPermissions } from "@/hooks/use-session-permissions";
 import {
   isWorkshopBranchBlocked,
   useWorkshopBranchReadiness,
 } from "@/hooks/use-workshop-branch-readiness";
 import { BranchRequiredCallout } from "@/components/workshop/branch-required-callout";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 interface DashboardAction {
   href: string;
@@ -45,6 +47,10 @@ interface DashboardActionsProps {
 
 export function DashboardActions({ className }: DashboardActionsProps) {
   const activeContext = useActiveContext();
+  const { can } = useSessionPermissions();
+  const canCreateCare = can(PERMISSIONS.careEpisodeCreate);
+  const canListCare = can(PERMISSIONS.careEpisodeList);
+  const canVerifyCare = can(PERMISSIONS.careEpisodeVerify);
   const isWorkshop = activeContext?.type === "WORKSHOP";
   const isDealership = activeContext?.type === "DEALERSHIP";
   const workshopId =
@@ -62,20 +68,32 @@ export function DashboardActions({ className }: DashboardActionsProps) {
           icon: Store,
           variant: canManageBranches ? "default" : "outline",
         }
-      : { href: "/atenciones/nueva", label: "Nueva atención", icon: Wrench }
+      : canCreateCare
+        ? { href: "/atenciones/nueva", label: "Nueva atención", icon: Wrench }
+        : null
     : isDealership
       ? null
       : { href: "/vehicles/new", label: "Agregar vehículo", icon: Plus };
 
   const secondary: DashboardAction[] = [];
   if (isWorkshop) {
-    secondary.push(
-      { href: "/atenciones", label: "Atenciones", icon: FileText },
-      {
+    // Gates de UX: un rol sin `care-episode.list` / `verify` no ve estas
+    // acciones (el backend también las rechaza con 403).
+    if (canListCare) {
+      secondary.push({
+        href: "/atenciones",
+        label: "Atenciones",
+        icon: FileText,
+      });
+    }
+    if (canVerifyCare) {
+      secondary.push({
         href: "/atenciones/verificaciones",
         label: "Verificaciones",
         icon: FileText,
-      },
+      });
+    }
+    secondary.push(
       // F-2: acceso al listado de reclamos del taller (sin nav item —
       // decisión derivada, flag en el reporte). La página maneja su propio
       // estado sin permiso (§2.14).

@@ -12,6 +12,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { workshopApi } from "@/lib/api";
+import { workshopKeys } from "@/lib/query-keys";
 import { getWorkshopSetup, type SetupSummary } from "@/lib/workshop-setup";
 import type { WorkshopDetail } from "@/types/workshop";
 
@@ -20,7 +21,7 @@ export function useWorkshopSetupSummary(
   careEpisodesCount: number,
 ): SetupSummary {
   const specialtiesQuery = useQuery({
-    queryKey: ["workshop-specialties", workshop.id],
+    queryKey: workshopKeys.specialties(workshop.id),
     queryFn: () => workshopApi.listSpecialties(workshop.id),
     retry: false,
   });

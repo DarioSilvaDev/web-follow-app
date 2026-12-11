@@ -153,6 +153,76 @@ describe("API client — refresh interceptor", () => {
   });
 
   /**
+   * Contrato backend (D-025): AUTH_REQUIRED (sin artefacto de sesión) y
+   * SESSION_INVALID (usuario inexistente) son terminales: el refresh no puede
+   * recuperarlos, así que no se llama a /auth/refresh.
+   */
+  it.each(["AUTH_REQUIRED", "SESSION_INVALID"])(
+    "does NOT refresh on 401 with terminal code %s",
+    async (code) => {
+      fetchSpy.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const { url, method } = extractFetchInfo(input, init);
+          capturedRequests.push({ url, method });
+
+          if (url.includes("auth/refresh")) {
+            return makeResponse(200, { message: "ok" });
+          }
+          return makeResponse(401, { message: "Unauthorized", code });
+        },
+      );
+
+      const { api } = await import("@/lib/api");
+
+      await expect(api.get("auth/me").json()).rejects.toMatchObject({
+        response: { status: 401 },
+        data: { code },
+      });
+
+      const refreshCalls = capturedRequests.filter((r) =>
+        r.url.includes("auth/refresh"),
+      );
+      expect(refreshCalls).toHaveLength(0);
+    },
+  );
+
+  /**
+   * ACCESS_TOKEN_EXPIRED (token vencido/inválido) SÍ debe intentar refresh:
+   * el usuario puede tener una refresh cookie válida.
+   */
+  it("still refreshes on 401 with ACCESS_TOKEN_EXPIRED", async () => {
+    let meCalls = 0;
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+
+        if (url.includes("auth/refresh")) {
+          return makeResponse(200, { message: "ok" });
+        }
+
+        meCalls++;
+        if (meCalls === 1) {
+          return makeResponse(401, {
+            message: "El token de acceso expiró o es inválido",
+            code: "ACCESS_TOKEN_EXPIRED",
+          });
+        }
+        return makeResponse(200, { id: "u1" });
+      },
+    );
+
+    const { api } = await import("@/lib/api");
+    const result = await api.get("auth/me").json();
+
+    expect(result).toEqual({ id: "u1" });
+    const refreshCalls = capturedRequests.filter((r) =>
+      r.url.includes("auth/refresh"),
+    );
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  /**
    * Verify that each concurrent 401 retries exactly once (no infinite loop).
    * Both requests should succeed after refresh; each request triggers at
    * most one refresh call (coordination may share or duplicate depending
@@ -215,6 +285,118 @@ describe("API client — refresh interceptor", () => {
       (r) => !r.url.includes("auth/refresh"),
     );
     expect(nonRefreshCalls.length).toBeLessThanOrEqual(4);
+  });
+});
+
+// ── Refresh fallido: rechazo controlado ─────────────────────────────────────
+
+/**
+ * Cuando el refresh compartido falla, la request original debe RECHAZAR con el
+ * 401 original (nunca resolver `undefined` por `ky.stop`) y no reintentarse de
+ * más. Los waiters concurrentes comparten un único POST /auth/refresh.
+ */
+describe("API client — refresh fallido", () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+  let capturedRequests: Array<{ url: string; method: string }>;
+
+  beforeEach(() => {
+    capturedRequests = [];
+    vi.resetModules();
+
+    fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { url, method } = extractFetchInfo(input, init);
+      capturedRequests.push({ url, method });
+      return makeResponse(200, { data: "ok" });
+    });
+
+    vi.stubGlobal("fetch", fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("rechaza con el 401 original y no reintenta el endpoint", async () => {
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+        if (url.includes("auth/refresh")) {
+          return makeResponse(401, { message: "refresh inválido" });
+        }
+        return makeResponse(401, {
+          message: "El token de acceso expiró o es inválido",
+          code: "ACCESS_TOKEN_EXPIRED",
+        });
+      },
+    );
+
+    const { authApi } = await import("@/lib/api");
+
+    await expect(authApi.me()).rejects.toMatchObject({ status: 401 });
+
+    const meCalls = capturedRequests.filter((r) => r.url.includes("auth/me"));
+    const refreshCalls = capturedRequests.filter((r) =>
+      r.url.includes("auth/refresh"),
+    );
+    expect(meCalls).toHaveLength(1);
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it("dos 401 concurrentes comparten UN refresh; si falla, ambos rechazan", async () => {
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+        if (url.includes("auth/refresh")) {
+          // Mantiene el refresh en vuelo mientras llega el segundo 401.
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return makeResponse(401, { message: "refresh inválido" });
+        }
+        return makeResponse(401, {
+          message: "El token de acceso expiró o es inválido",
+          code: "ACCESS_TOKEN_EXPIRED",
+        });
+      },
+    );
+
+    const { api } = await import("@/lib/api");
+
+    const results = await Promise.allSettled([
+      api.get("vehicles").json(),
+      api.get("workshops").json(),
+    ]);
+
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    // Ninguno resuelve undefined: ambos rechazan con el HTTPError 401.
+    for (const result of results) {
+      expect(
+        (result as PromiseRejectedResult).reason,
+      ).toMatchObject({ response: { status: 401 } });
+    }
+
+    const refreshCalls = capturedRequests.filter((r) =>
+      r.url.includes("auth/refresh"),
+    );
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it("un 401 de endpoint público rechaza con el 401 (no resuelve undefined)", async () => {
+    fetchSpy.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url, method } = extractFetchInfo(input, init);
+        capturedRequests.push({ url, method });
+        return makeResponse(401, { message: "token inválido" });
+      },
+    );
+
+    const { authApi } = await import("@/lib/api");
+
+    // Contrato documentado: 401 en validate → { valid: false }, no TypeError.
+    await expect(authApi.validateResetToken("tok")).resolves.toEqual({
+      valid: false,
+    });
   });
 });
 
@@ -1012,12 +1194,21 @@ describe("API client — vehicleApi", () => {
 
   // ── F-014: Vehicle history ───────────────────────────────────────────────
 
-  it("getVehicleHistory GETs the history route and parses the 4-source response (F-014 + 2-3)", async () => {
+  it("getVehicleHistory GETs the history route and parses the 4-source paginated response (F-014 + 2-3)", async () => {
+    const page = <T,>(data: T[]) => ({
+      data,
+      meta: {
+        total: data.length,
+        page: 1,
+        limit: 20,
+        totalPages: data.length > 0 ? 1 : 0,
+      },
+    });
     fetchSpy.mockImplementation(async (input, init) => {
       const { url, method } = extractFetchInfo(input, init);
       capturedRequests.push({ url, method });
       return makeResponse(200, {
-        transfers: [
+        transfers: page([
           {
             id: "t1",
             vehicleId: "v1",
@@ -1031,10 +1222,10 @@ describe("API client — vehicleApi", () => {
             notes: null,
             createdAt: "2026-09-09T00:00:00.000Z",
           },
-        ],
-        mileages: [],
-        ownerships: [],
-        careEpisodes: [
+        ]),
+        mileages: page([]),
+        ownerships: page([]),
+        careEpisodes: page([
           {
             id: "e1",
             vehicleId: "v1",
@@ -1050,19 +1241,19 @@ describe("API client — vehicleApi", () => {
             workshop: null,
             workshopName: null,
           },
-        ],
+        ]),
       });
     });
 
     const { vehicleApi } = await import("@/lib/api");
     const result = await vehicleApi.getVehicleHistory("v1");
 
-    expect(result.transfers).toHaveLength(1);
-    expect(result.transfers[0].fromUser.firstName).toBe("Juan");
-    expect(result.mileages).toEqual([]);
-    expect(result.ownerships).toEqual([]);
-    expect(result.careEpisodes).toHaveLength(1);
-    expect(result.careEpisodes[0]).toMatchObject({
+    expect(result.transfers.data).toHaveLength(1);
+    expect(result.transfers.data[0].fromUser.firstName).toBe("Juan");
+    expect(result.mileages.data).toEqual([]);
+    expect(result.ownerships.data).toEqual([]);
+    expect(result.careEpisodes.data).toHaveLength(1);
+    expect(result.careEpisodes.data[0]).toMatchObject({
       id: "e1",
       source: "owner",
       verification: "unverified",
@@ -1074,6 +1265,44 @@ describe("API client — vehicleApi", () => {
     );
     expect(historyCalls).toHaveLength(1);
     expect(historyCalls[0].method).toBe("GET");
+    // Defaults del backend viajan explícitos en el query string.
+    expect(historyCalls[0].url).toContain("page=1");
+    expect(historyCalls[0].url).toContain("limit=20");
+  });
+
+  it("getVehicleHistory tolera la forma vieja (arrays planos) y la normaliza", async () => {
+    fetchSpy.mockImplementation(async (input, init) => {
+      const { url, method } = extractFetchInfo(input, init);
+      capturedRequests.push({ url, method });
+      return makeResponse(200, {
+        transfers: [],
+        mileages: [
+          {
+            id: "m1",
+            vehicleId: "v1",
+            mileage: 1000,
+            source: "owner",
+            notes: null,
+            recordedAt: "2026-09-10T00:00:00.000Z",
+            createdAt: "2026-09-10T00:00:00.000Z",
+          },
+        ],
+        ownerships: [],
+        careEpisodes: [],
+      });
+    });
+
+    const { vehicleApi } = await import("@/lib/api");
+    const result = await vehicleApi.getVehicleHistory("v1");
+
+    // Fallback de transición: array plano → única página sintetizada.
+    expect(result.mileages.data).toHaveLength(1);
+    expect(result.mileages.meta).toEqual({
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
   });
 
   // ── Fase 4: transferencia por email o alias ──────────────────────────────

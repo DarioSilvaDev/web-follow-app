@@ -41,6 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveContext } from "@/hooks/use-active-context";
 import { useDebounce } from "@/hooks/use-debounce";
 import { careEpisodeApi, workshopApi } from "@/lib/api";
+import { workshopKeys } from "@/lib/query-keys";
 import {
   ATTACHMENT_VALIDATION_MESSAGES,
   validateAttachmentFiles,
@@ -169,7 +170,7 @@ function OwnerServiceForm({ vehicleId }: { vehicleId: string }) {
   const trimmedQuery = debouncedQuery.trim();
 
   const searchQueryResult = useQuery({
-    queryKey: ["workshops-search", trimmedQuery],
+    queryKey: workshopKeys.search(trimmedQuery),
     queryFn: () => workshopApi.searchWorkshops(trimmedQuery),
     enabled:
       workshopMode === "search" &&
@@ -181,7 +182,7 @@ function OwnerServiceForm({ vehicleId }: { vehicleId: string }) {
   // Sugerencias (búsqueda vacía): primeros talleres activos del catálogo
   // (orden alfabético), sin depender de que el usuario escriba.
   const suggestionsQuery = useQuery({
-    queryKey: ["workshops-catalog", "suggestions"],
+    queryKey: workshopKeys.catalogSuggestions(),
     queryFn: () => workshopApi.listCatalog({ page: 1, limit: 4 }),
     enabled: workshopMode === "search" && selectedWorkshop === null,
     retry: false,
@@ -1127,7 +1128,7 @@ function WorkshopCatalogSheet({
   const queryParam = trimmed.length >= 2 ? trimmed : undefined;
 
   const catalogQuery = useInfiniteQuery({
-    queryKey: ["workshops-catalog", "sheet", queryParam ?? ""],
+    queryKey: workshopKeys.catalogSheet(queryParam ?? ""),
     queryFn: ({ pageParam }) =>
       workshopApi.listCatalog({ q: queryParam, page: pageParam, limit: 10 }),
     initialPageParam: 1,

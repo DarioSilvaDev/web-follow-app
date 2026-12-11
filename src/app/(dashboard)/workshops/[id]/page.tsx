@@ -7,15 +7,22 @@
  * El endpoint exige membresía activa en el backend; acá solo se refleja el 403
  * como estado — la UI nunca es frontera de seguridad (AGENTS.md §20/§22).
  *
- * Alcance: pestañas **Resumen**, **Datos**, **Sucursales** y **Especialidades**.
+ * Alcance: pestañas **Resumen**, **Datos**, **Sucursales**, **Especialidades**,
+ * **Equipo** (visible para cualquier miembro) y **Roles y permisos** (solo
+ * administradores del taller, prioridad de rol >= 80; solo lectura).
  * El default es **Resumen** (tablero operativo: atenciones recientes, cola de
  * verificaciones y checklist de completitud) porque un miembro entra a prestar
- * servicio, no a editar su ficha. La sección Equipo sigue sin renderizarse
- * (`workshop.roles.*` queda fuera de alcance).
+ * servicio, no a editar su ficha.
  * `workshop.specialties.manage` SÍ existe hoy en el seed (BE-001 resuelto para
  * este código — verificado en `api-follow-app/prisma/seed.ts` y su spec de
  * consistencia), por lo que la pestaña Especialidades se habilita con el gate
  * de UX `canInWorkshop` y reacciona igual al 403 real (PROD-003 / FR-004).
+ * Equipo muestra el equipo a administradores y un estado informativo al resto;
+ * Roles usa el gate por ROL (`useWorkshopAdmin`): `GET /auth/me` no expone
+ * `role.priority`, así que la prioridad se deriva del rol devuelto por
+ * `GET /workshops/:id/roles` (ver el hook). Las tabs se abren por deep-link
+ * `?tab=equipo` / `?tab=roles` / `?tab=sucursales` sobre esta misma ruta: una
+ * subruta anidada no activaría el contexto WORKSHOP de `matchRouteContext`.
  *
  * El header también expone los CTAs de atenciones (`/atenciones/nueva`,
  * `/atenciones`, `/atenciones/verificaciones` y `/reclamos`): sin ellos la
@@ -35,7 +42,6 @@ import {
   FileText,
   Link2,
   MoreVertical,
-  RefreshCw,
   Store,
   Wrench,
 } from "lucide-react";
@@ -44,19 +50,36 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { LoadingState } from "@/components/ui/loading-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WorkshopBranchesSection } from "@/components/workshop/workshop-branches-section";
 import { WorkshopOverviewSection } from "@/components/workshop/workshop-overview-section";
 import { WorkshopProfileForm } from "@/components/workshop/workshop-profile-form";
+import { WorkshopRolesSection } from "@/components/workshop/workshop-roles-section";
 import { WorkshopSpecialtiesSection } from "@/components/workshop/workshop-specialties-section";
+import { WorkshopTeamSection } from "@/components/workshop/workshop-team-section";
 import { workshopApi, careEpisodeApi } from "@/lib/api";
+import { workshopKeys } from "@/lib/query-keys";
 import { resolveWorkshopDetailError } from "@/lib/workshop-errors";
 import {
   isWorkshopBranchBlocked,
   useWorkshopBranchReadiness,
 } from "@/hooks/use-workshop-branch-readiness";
-import { cn } from "cn";
+import { useWorkshopAdmin } from "@/hooks/workshop/use-workshop-admin";
+import { cn } from "@/lib/utils";
 import { typeScale } from "@/components/ui/type-scale";
+import { Can } from "@/components/auth/can";
+import { PERMISSIONS } from "@/constants/permissions";
+
+/** Pestañas del detalle de taller (el orden de render no depende de este tipo). */
+type WorkshopTab =
+  | "resumen"
+  | "datos"
+  | "sucursales"
+  | "especialidades"
+  | "equipo"
+  | "roles";
 
 export default function WorkshopDetailPage() {
   // `useSearchParams` requiere un Suspense boundary (patrón del repo — ver
@@ -73,12 +96,28 @@ function WorkshopDetailContent() {
   const workshopId = params.id;
   const searchParams = useSearchParams();
   // Default operativo: el miembro cae en el tablero del taller, no en el
-  // formulario de configuración. El deep-link `?tab=sucursales` abre la
-  // pestaña de sucursales (CTA de los banners de gate).
-  const initialTab =
-    searchParams.get("tab") === "sucursales" ? "sucursales" : "resumen";
-  const [tab, setTab] = useState(initialTab);
+  // formulario de configuración. Deep-links sobre ESTA ruta (sin subrutas,
+  // que romperían el contexto WORKSHOP de `matchRouteContext`):
+  // `?tab=sucursales` (CTA de los banners de gate), `?tab=equipo` y
+  // `?tab=roles` (solo visibles para administradores del taller).
+  const tabParam = searchParams.get("tab");
+  const initialTab: WorkshopTab =
+    tabParam === "sucursales" ||
+    tabParam === "equipo" ||
+    tabParam === "roles"
+      ? tabParam
+      : "resumen";
+  const [tab, setTab] = useState<WorkshopTab>(initialTab);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // Gate por ROL (prioridad >= 80) SOLO para Roles y permisos. Equipo es
+  // visible para cualquier miembro; sus queries se gatean dentro de la
+  // sección para no provocar 403 a quien no es administrador.
+  const { isWorkshopAdmin } = useWorkshopAdmin(workshopId);
+  // Un deep-link a Roles en una sesión sin gate cae a Resumen; cuando la
+  // prioridad resuelve (async), el tab pedido se abre solo.
+  const effectiveTab: WorkshopTab =
+    tab === "roles" && !isWorkshopAdmin ? "resumen" : tab;
 
   const { status: branchStatus } = useWorkshopBranchReadiness();
   const isBranchBlocked = isWorkshopBranchBlocked(branchStatus);
@@ -101,19 +140,23 @@ function WorkshopDetailContent() {
     </>
   );
 
-  const renderPrimaryCta = () =>
-    isBranchLoading ? (
+  const renderPrimaryCta = () => {
+    if (isBranchLoading) {
       // Mismo slot, sin Link: un CTA en carga no debe navegar ni mostrar
       // el banner de gate (todavía no sabemos si hay sucursales).
-      <Button
-        type="button"
-        className="min-h-11 px-5"
-        variant={ctaVariant}
-        aria-disabled="true"
-      >
-        {primaryCta}
-      </Button>
-    ) : (
+      return (
+        <Button
+          type="button"
+          className="min-h-11 px-5"
+          variant={ctaVariant}
+          aria-disabled="true"
+        >
+          {primaryCta}
+        </Button>
+      );
+    }
+
+    const ctaContent = (
       <Link
         href={ctaHref}
         data-tour={isBranchBlocked ? undefined : "workshop-cta-registrar"}
@@ -124,8 +167,20 @@ function WorkshopDetailContent() {
       </Link>
     );
 
+    // "Registrar servicio" requiere permiso de creación de atenciones
+    if (!isBranchBlocked) {
+      return (
+        <Can perform={PERMISSIONS.careEpisodeCreate} fallback={null}>
+          {ctaContent}
+        </Can>
+      );
+    }
+
+    return ctaContent;
+  };
+
   const workshopQuery = useQuery({
-    queryKey: ["workshop", workshopId],
+    queryKey: workshopKeys.detail(workshopId),
     queryFn: () => workshopApi.getWorkshop(workshopId),
   });
 
@@ -138,7 +193,7 @@ function WorkshopDetailContent() {
   // Mismo queryKey que usa WorkshopOverviewSection → React Query deduce y no
   // hay doble fetch. Sirve para el indicador de verificaciones pendientes.
   const verificationsQuery = useQuery({
-    queryKey: ["workshop-overview-verifications", workshopId],
+    queryKey: workshopKeys.overviewVerifications(workshopId),
     queryFn: () => careEpisodeApi.getCareEpisodeVerifications(),
     retry: false,
     enabled: Boolean(workshop),
@@ -150,7 +205,7 @@ function WorkshopDetailContent() {
   // Mismo queryKey que usa WorkshopSpecialtiesSection → React Query deduce y
   // no hay doble fetch.
   const specialtiesQuery = useQuery({
-    queryKey: ["workshop-specialties", workshopId],
+    queryKey: workshopKeys.specialties(workshopId),
     queryFn: () => workshopApi.listSpecialties(workshopId),
     enabled: Boolean(workshop),
   });
@@ -170,9 +225,8 @@ function WorkshopDetailContent() {
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4">
       {workshopQuery.isLoading && (
         <Card>
-          <CardContent className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
-            Cargando taller…
+          <CardContent>
+            <LoadingState compact label="Cargando taller…" />
           </CardContent>
         </Card>
       )}
@@ -194,21 +248,11 @@ function WorkshopDetailContent() {
       )}
 
       {!isNotFound && status !== 403 && workshopQuery.isError && (
-        <EmptyState
+        <ErrorState
           icon={Store}
           title="No se pudo cargar la información del taller"
           description={resolveWorkshopDetailError(workshopQuery.error)}
-          action={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => workshopQuery.refetch()}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Reintentar
-            </Button>
-          }
+          onRetry={() => workshopQuery.refetch()}
         />
       )}
 
@@ -250,33 +294,36 @@ function WorkshopDetailContent() {
                   {/* Desktop: los 4 CTAs en línea */}
                   <div className="hidden lg:flex lg:items-center gap-2">
                     {renderPrimaryCta()}
-                    <Link href="/atenciones">
-                      <Button variant="outline" className="min-h-11">
-                        <FileText className="mr-1.5" aria-hidden="true" />
-                        Ver atenciones
-                      </Button>
-                    </Link>
-                    <Link href="/atenciones/verificaciones">
-                      <Button variant="outline" className="min-h-11 relative">
-                        <ClipboardCheck className="mr-1.5" aria-hidden="true" />
-                        Verificaciones
-                        {pendingVerifications !== undefined &&
-                          pendingVerifications > 0 && (
-                            <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] text-destructive-foreground">
-                              {pendingVerifications}
-                            </span>
-                          )}
-                      </Button>
-                    </Link>
-                    {/* F-2: mismo patrón que los CTAs de atenciones — sin gate
-                        en el botón; `/reclamos` maneja su propio permiso
-                        (`vehicle-claim.list`). */}
-                    <Link href="/reclamos">
-                      <Button variant="outline" className="min-h-11">
-                        <Link2 className="mr-1.5" aria-hidden="true" />
-                        Reclamos
-                      </Button>
-                    </Link>
+                    <Can perform={PERMISSIONS.careEpisodeList} fallback={null}>
+                      <Link href="/atenciones">
+                        <Button variant="outline" className="min-h-11">
+                          <FileText className="mr-1.5" aria-hidden="true" />
+                          Ver atenciones
+                        </Button>
+                      </Link>
+                    </Can>
+                    <Can perform={PERMISSIONS.careEpisodeVerify} fallback={null}>
+                      <Link href="/atenciones/verificaciones">
+                        <Button variant="outline" className="min-h-11 relative">
+                          <ClipboardCheck className="mr-1.5" aria-hidden="true" />
+                          Verificaciones
+                          {pendingVerifications !== undefined &&
+                            pendingVerifications > 0 && (
+                              <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] text-destructive-foreground">
+                                {pendingVerifications}
+                              </span>
+                            )}
+                        </Button>
+                      </Link>
+                    </Can>
+                    <Can perform={PERMISSIONS.vehicleClaimList} fallback={null}>
+                      <Link href="/reclamos">
+                        <Button variant="outline" className="min-h-11">
+                          <Link2 className="mr-1.5" aria-hidden="true" />
+                          Reclamos
+                        </Button>
+                      </Link>
+                    </Can>
                   </div>
 
                   {/* Mobile: un solo botón principal + menú secundario desplegable */}
@@ -294,42 +341,48 @@ function WorkshopDetailContent() {
                     </Button>
                     {menuOpen && (
                       <div className="absolute right-0 top-full z-50 mt-2 w-48 rounded-lg border border-border bg-background shadow-lg">
-                        <Link
-                          href="/atenciones"
-                          className="block px-4 py-2 text-sm text-foreground hover:bg-muted"
-                          onClick={() => setMenuOpen(false)}
-                        >
-                          <FileText
-                            className="mr-2 h-4 w-4"
-                            aria-hidden="true"
-                          />
-                          Ver atenciones
-                        </Link>
-                        <Link
-                          href="/atenciones/verificaciones"
-                          className="block px-4 py-2 text-sm text-foreground hover:bg-muted"
-                          onClick={() => setMenuOpen(false)}
-                        >
-                          <ClipboardCheck
-                            className="mr-2 h-4 w-4"
-                            aria-hidden="true"
-                          />
-                          Verificaciones
-                          {pendingVerifications !== undefined &&
-                            pendingVerifications > 0 && (
-                              <span className="ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-destructive-foreground">
-                                {pendingVerifications}
-                              </span>
-                            )}
-                        </Link>
-                        <Link
-                          href="/reclamos"
-                          className="block px-4 py-2 text-sm text-foreground hover:bg-muted"
-                          onClick={() => setMenuOpen(false)}
-                        >
-                          <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                          Reclamos
-                        </Link>
+                        <Can perform={PERMISSIONS.careEpisodeList} fallback={null}>
+                          <Link
+                            href="/atenciones"
+                            className="block px-4 py-2 text-sm text-foreground hover:bg-muted"
+                            onClick={() => setMenuOpen(false)}
+                          >
+                            <FileText
+                              className="mr-2 h-4 w-4"
+                              aria-hidden="true"
+                            />
+                            Ver atenciones
+                          </Link>
+                        </Can>
+                        <Can perform={PERMISSIONS.careEpisodeVerify} fallback={null}>
+                          <Link
+                            href="/atenciones/verificaciones"
+                            className="block px-4 py-2 text-sm text-foreground hover:bg-muted"
+                            onClick={() => setMenuOpen(false)}
+                          >
+                            <ClipboardCheck
+                              className="mr-2 h-4 w-4"
+                              aria-hidden="true"
+                            />
+                            Verificaciones
+                            {pendingVerifications !== undefined &&
+                              pendingVerifications > 0 && (
+                                <span className="ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-destructive-foreground">
+                                  {pendingVerifications}
+                                </span>
+                              )}
+                          </Link>
+                        </Can>
+                        <Can perform={PERMISSIONS.vehicleClaimList} fallback={null}>
+                          <Link
+                            href="/reclamos"
+                            className="block px-4 py-2 text-sm text-foreground hover:bg-muted"
+                            onClick={() => setMenuOpen(false)}
+                          >
+                            <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                            Reclamos
+                          </Link>
+                        </Can>
                       </div>
                     )}
                   </div>
@@ -338,7 +391,7 @@ function WorkshopDetailContent() {
             </CardHeader>
           </Card>
 
-          <Tabs value={tab} onValueChange={setTab}>
+          <Tabs value={effectiveTab} onValueChange={setTab}>
             <TabsList className="flex h-auto w-full flex-wrap justify-start gap-0.5 rounded-none border-b border-border bg-transparent p-0 sm:gap-1">
               <TabsTrigger value="resumen" className={tabTriggerClass}>
                 Resumen
@@ -398,6 +451,14 @@ function WorkshopDetailContent() {
                   </span>
                 )}
               </TabsTrigger>
+              <TabsTrigger value="equipo" className={tabTriggerClass}>
+                Equipo
+              </TabsTrigger>
+              {isWorkshopAdmin && (
+                <TabsTrigger value="roles" className={tabTriggerClass}>
+                  Roles y permisos
+                </TabsTrigger>
+              )}
             </TabsList>
             {/* Descripción para lectores de pantalla: fuera del tablist para no
                 romper la estructura ARIA (el tablist sigue teniendo solo tabs). */}
@@ -455,6 +516,29 @@ function WorkshopDetailContent() {
                 </CardContent>
               </Card>
             </TabsContent>
+            <TabsContent value="equipo" className="pt-3">
+              <WorkshopTeamSection
+                workshopId={workshop.id}
+                isWorkshopAdmin={isWorkshopAdmin}
+              />
+            </TabsContent>
+            {isWorkshopAdmin && (
+              <TabsContent value="roles" className="pt-3">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">
+                      Roles y permisos
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <WorkshopRolesSection
+                      workshopId={workshop.id}
+                      isWorkshopAdmin={isWorkshopAdmin}
+                    />
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            )}
           </Tabs>
         </>
       )}

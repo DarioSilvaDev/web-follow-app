@@ -246,6 +246,36 @@ const careSnapshotWins = {
   workshopName: "Nombre En La Atencion",
 };
 
+function pageOf<T>(
+  data: T[],
+  meta?: Partial<{ total: number; page: number; limit: number; totalPages: number }>,
+) {
+  return {
+    data,
+    meta: {
+      total: data.length,
+      page: 1,
+      limit: 20,
+      totalPages: data.length > 0 ? 1 : 0,
+      ...meta,
+    },
+  };
+}
+
+function mockHistory(overrides: {
+  transfers?: unknown[];
+  mileages?: unknown[];
+  ownerships?: unknown[];
+  careEpisodes?: unknown[];
+} = {}) {
+  mockGetVehicleHistory.mockResolvedValue({
+    transfers: pageOf(overrides.transfers ?? []),
+    mileages: pageOf(overrides.mileages ?? []),
+    ownerships: pageOf(overrides.ownerships ?? []),
+    careEpisodes: pageOf(overrides.careEpisodes ?? []),
+  });
+}
+
 let VehicleDetailPage: React.ComponentType;
 
 beforeEach(async () => {
@@ -253,7 +283,7 @@ beforeEach(async () => {
   mockGetVehicle.mockResolvedValue(makeVehicle());
   mockListPhotos.mockResolvedValue([]);
   mockListDocuments.mockResolvedValue([]);
-  mockGetVehicleHistory.mockResolvedValue({
+  mockHistory({
     transfers: [],
     mileages: [],
     ownerships: [],
@@ -282,7 +312,7 @@ function renderPage() {
 
 describe("Vehicle detail — Historial section (F-014)", () => {
   it("renderiza una transferencia completada con from/to y notas", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [transferCompleted],
       mileages: [],
       ownerships: [],
@@ -296,7 +326,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("renderiza un kilometraje con km, source y notas", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [mileageOwner],
       ownerships: [],
@@ -311,7 +341,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("renderiza 'Inicio de propiedad' y 'Propiedad transferida a …' (D-055)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [ownershipFirst, ownershipSecond],
@@ -340,7 +370,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("muestra 'Del más reciente al más antiguo.' cuando el historial tiene eventos (2-3)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -362,7 +392,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   // ── Iteración 2-3 (D-069..D-071): care episodes ──────────────────────────
 
   it("renderiza un episodio owner unverified con actor y badge 'Pendiente de verificación' (D-071)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -382,7 +412,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("episodio de taller delivered → SIN badge 'Pendiente de verificación' (D-209)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -400,7 +430,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("owner verificado → actor 'Verificado por {taller}' sin badge (D-071)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -419,7 +449,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("owner rechazado → badge 'Rechazado por {taller}', NUNCA 'Pendiente de verificación'", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -445,7 +475,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("episodio de taller: 'Atención de taller', actor 'Registrado por {snapshot}' y '(cancelada)' (D-071)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -465,7 +495,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
     // PROD-005: renombrar un taller NO debe alterar el historial ya registrado.
     // Si esta prueba falla, el timeline está mostrando el nombre vigente en vez
     // del congelado en la atención.
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -517,7 +547,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   // ── Iteración 2-4: deep-link al detalle del servicio ──────────────────────
 
   it("una entrada de tipo care se envuelve en un link a /vehicles/v1/servicios/{careId} (2-4)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [],
       mileages: [],
       ownerships: [],
@@ -536,7 +566,7 @@ describe("Vehicle detail — Historial section (F-014)", () => {
   });
 
   it("las entradas no-care NO se envuelven en deep-link (2-4)", async () => {
-    mockGetVehicleHistory.mockResolvedValue({
+    mockHistory({
       transfers: [transferCompleted],
       mileages: [mileageOwner],
       ownerships: [ownershipFirst],
@@ -558,5 +588,33 @@ describe("Vehicle detail — Historial section (F-014)", () => {
         (a) => !(a.getAttribute("href") ?? "").endsWith("/nueva"),
       ),
     ).toHaveLength(0);
+  });
+
+  // ── Paginación del historial (contrato { data, meta } por fuente) ─────────
+
+  it("pagina el historial: Siguiente pide page=2 para las 4 fuentes", async () => {
+    const user = userEvent.setup();
+    mockGetVehicleHistory.mockResolvedValue({
+      transfers: pageOf([transferCompleted], {
+        total: 21,
+        page: 1,
+        totalPages: 2,
+      }),
+      mileages: pageOf([]),
+      ownerships: pageOf([]),
+      careEpisodes: pageOf([]),
+    });
+
+    renderPage();
+
+    await screen.findByText("Transferencia completada");
+    await user.click(screen.getByRole("button", { name: /siguiente/i }));
+
+    await waitFor(() => {
+      expect(mockGetVehicleHistory).toHaveBeenLastCalledWith("v1", {
+        page: 2,
+        limit: 20,
+      });
+    });
   });
 });

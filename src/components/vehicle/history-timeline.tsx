@@ -54,7 +54,7 @@ function careIndex(
   history?: VehicleHistoryResponse,
 ): Map<string, VehicleCareEpisode> {
   const map = new Map<string, VehicleCareEpisode>();
-  for (const episode of history?.careEpisodes ?? []) {
+  for (const episode of history?.careEpisodes?.data ?? []) {
     map.set(episode.id, episode);
   }
   return map;

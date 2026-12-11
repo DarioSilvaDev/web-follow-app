@@ -12,7 +12,7 @@
 import Link from "next/link";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { NavSections } from "./nav-sections";
 import type { NavSection } from "./nav-config";
 

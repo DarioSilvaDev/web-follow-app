@@ -71,6 +71,35 @@ describe("Proxy — route protection", () => {
       expect(res.status).not.toBe(307);
     });
 
+    // BUG (redirect prematuro): si el access_token venció/fue borrado pero el
+    // refresh_token sigue válido, el cliente puede recuperar la sesión
+    // (GET /auth/me → 401 ACCESS_TOKEN_EXPIRED → POST /auth/refresh → retry).
+    // El proxy NO debe mandar a /login antes de ese intento.
+    it("allows /dashboard when only refresh_token is present (sesión recuperable)", () => {
+      const req = makeRequest("/dashboard", { refresh_token: "valid-refresh" });
+      const res = proxy(req);
+
+      const location = res.headers.get("location");
+      expect(location).toBeNull();
+      expect(res.status).not.toBe(307);
+    });
+
+    it("redirects /dashboard when neither access_token nor refresh_token is present", () => {
+      const req = makeRequest("/dashboard");
+      const res = proxy(req);
+
+      expect(res.status).toBeGreaterThanOrEqual(300);
+      expect(res.status).toBeLessThan(400);
+      expect(res.headers.get("location")).toContain("/login");
+    });
+
+    it("allows /admin with only refresh_token (el backend es la frontera real)", () => {
+      const req = makeRequest("/admin", { refresh_token: "valid-refresh" });
+      const res = proxy(req);
+
+      expect(res.headers.get("location")).toBeNull();
+    });
+
     it("redirects /profile to /login when no cookie", () => {
       const req = makeRequest("/profile");
       const res = proxy(req);
@@ -200,6 +229,15 @@ describe("Proxy — route protection", () => {
       // Should pass through — no redirect to /dashboard
       const location = res.headers.get("location");
       expect(location).toBeNull();
+    });
+
+    // No redirigir /login con solo refresh_token: si el refresh está vencido
+    // el layout devolvería a /login y cada recarga rebotaría a /dashboard.
+    it("does NOT redirect /login with only refresh_token", () => {
+      const req = makeRequest("/login", { refresh_token: "stale-refresh" });
+      const res = proxy(req);
+
+      expect(res.headers.get("location")).toBeNull();
     });
   });
 

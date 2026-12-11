@@ -170,7 +170,7 @@ function userName(user?: { firstName: string; lastName: string }): string {
 export function mergeHistory(history: VehicleHistoryResponse): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
 
-  for (const transfer of history.transfers) {
+  for (const transfer of history.transfers.data) {
     entries.push({
       id: `transfer:${transfer.id}`,
       date: transfer.createdAt,
@@ -185,7 +185,7 @@ export function mergeHistory(history: VehicleHistoryResponse): TimelineEntry[] {
     });
   }
 
-  for (const mileage of history.mileages) {
+  for (const mileage of history.mileages.data) {
     entries.push({
       id: `mileage:${mileage.id}`,
       date: mileage.recordedAt,
@@ -204,7 +204,7 @@ export function mergeHistory(history: VehicleHistoryResponse): TimelineEntry[] {
   // Milestone consignación (D-107): un ownership de concesionaria (type
   // company + dealership) se muestra como titular intermedio en la cadena
   // `Propietario → Concesionaria → Comprador`, sin PII de empleados.
-  const ownershipsAsc = [...history.ownerships].sort(
+  const ownershipsAsc = [...history.ownerships.data].sort(
     (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
   );
   ownershipsAsc.forEach((ownership, index) => {
@@ -229,7 +229,7 @@ export function mergeHistory(history: VehicleHistoryResponse): TimelineEntry[] {
 
   // Iteración 2-3 (D-069..D-071): episodios owner + workshop. `?? []`
   // defensivo: si el backend aún no devuelve el 4º array, el merge no rompe.
-  for (const care of history.careEpisodes ?? []) {
+  for (const care of history.careEpisodes?.data ?? []) {
     // Precedencia: SNAPSHOT primero, relación viva solo como fallback
     // (PDP-3 / PROD-005). Espejo de `get-care-episode.handler.ts` y de
     // `servicios/[servicioId]/page.tsx:268`.

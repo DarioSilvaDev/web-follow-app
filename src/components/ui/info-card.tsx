@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader } from "./card";
 import { SectionHeader } from "./section-header";
 

@@ -1,5 +1,9 @@
 import ky, { HTTPError, isHTTPError } from "ky";
+import { API_BASE_URL, apiBasePathname } from "@/lib/api-url";
 import { clearActiveContext, getActiveContext } from "@/lib/active-context";
+import { emitForbidden } from "@/lib/session-events";
+import { toPage } from "@/lib/pagination";
+import type { PageQuery } from "@/types/pagination";
 import type { SessionUser } from "@/types/auth";
 import type {
   CareEpisode,
@@ -24,6 +28,7 @@ import type {
   CreateDealershipInput,
   UpdateDealershipInput,
   Dealership,
+  DealershipExhibitionResponse,
   DealershipExhibitionVehicle,
   DealershipInvitation,
   DealershipListResponse,
@@ -59,6 +64,14 @@ import type {
   UpdateAdminWorkshopStatusInput,
 } from "@/types/admin";
 import type {
+  CreatePermissionInput,
+  CreateTenantRoleInput,
+  Permission,
+  TenantRole,
+  UpdatePermissionInput,
+  UpdateTenantRoleInput,
+} from "@/types/permission";
+import type {
   InvitationClaimInput,
   InvitationClaimPreview,
   InvitationClaimResult,
@@ -71,11 +84,20 @@ import type {
 } from "@/types/invitation";
 import type {
   CreateBranchInput,
+  CreateWorkshopRoleInput,
+  InviteWorkshopMemberInput,
   UpdateWorkshopInput,
+  UpdateWorkshopMemberRoleInput,
+  UpdateWorkshopRoleDetailsInput,
+  WorkshopAssignablePermission,
   WorkshopBranch,
   WorkshopDetail,
+  WorkshopInvitation,
+  WorkshopInvitationCreated,
   WorkshopListResponse,
   WorkshopCatalogResponse,
+  WorkshopMember,
+  WorkshopRole,
   WorkshopSearchResult,
   WorkshopSpecialty,
 } from "@/types/workshop";
@@ -87,6 +109,7 @@ import type {
   VehicleBrand,
   VehicleDocument,
   VehicleDocumentTypeOption,
+  VehicleHistoryRawResponse,
   VehicleHistoryResponse,
   VehicleListResponse,
   VehicleMileage,
@@ -94,6 +117,7 @@ import type {
   VehiclePhoto,
   VehicleTransferListItem,
   VehicleTransferRow,
+  VehicleTransfersResponse,
   TransferQrAcceptResult,
   TransferQrPreview,
   TransferQrRevokeResult,
@@ -131,13 +155,10 @@ export { HTTPError, isHTTPError };
  * "vehicles", "care-episodes/lookup", etc.
  */
 function apiRelativePath(requestUrl: string): string {
-  const apiPrefix =
-    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
   try {
     const url = new URL(requestUrl);
-    const prefixUrl = new URL(apiPrefix);
     return url.pathname.replace(
-      prefixUrl.pathname.replace(/\/$/, "") + "/",
+      apiBasePathname().replace(/\/$/, "") + "/",
       "",
     );
   } catch {
@@ -184,6 +205,22 @@ function isContextFreePath(path: string): boolean {
   );
 }
 
+/**
+ * 403 global (RBAC): se notifica y se revalida la sesión.
+ * Se excluyen `auth/*` (un 403 de `/auth/me` generaría un loop de refresh)
+ * y las APIs públicas de wizards/reclamo (no tienen sesión que revalidar).
+ * `admin/*` SÍ se notifica: el workspace admin también tiene permisos.
+ */
+function shouldNotifyForbidden(path: string): boolean {
+  return (
+    !isAuthApiPath(path) &&
+    !path.startsWith("dealerships/wizard/") &&
+    !path.startsWith("workshops/wizard/") &&
+    !path.startsWith("users/wizard/") &&
+    !path.startsWith("vehicle-claims/public/")
+  );
+}
+
 /** Inyecta los headers de contexto si hay taller/concesionaria seleccionado y NO es auth/* ni público. */
 function injectActiveContextHeaders({ request }: { request: Request }): void {
   const context = getActiveContext();
@@ -217,7 +254,7 @@ let refreshPromise: Promise<void> | null = null;
 const UPLOAD_TIMEOUT_MS = 30_000;
 
 export const api = ky.create({
-  prefix: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api",
+  prefix: API_BASE_URL,
   timeout: 10_000,
   credentials: "include",
   retry: { limit: 1, statusCodes: [401] },
@@ -229,79 +266,112 @@ export const api = ky.create({
         injectActiveContextHeaders(hookArg);
       },
     ],
+    afterResponse: [
+      // RBAC: cualquier 403 dispara aviso + revalidación de permisos.
+      // El hook recibe un CLON de la response: leer solo `status` es seguro.
+      ({ request, response }) => {
+        if (response.status !== 403) return;
+        const path = apiRelativePath(request.url);
+        if (shouldNotifyForbidden(path)) emitForbidden(path);
+      },
+    ],
     beforeRetry: [
       async ({ error, retryCount }) => {
-        // Only handle 401 on first retry — never on refresh itself
-        if (
-          retryCount !== 1 ||
-          !isHTTPError(error) ||
-          error.response.status !== 401
-        ) {
+        // Solo los 401 se resuelven acá. Otros errores reintentables (red)
+        // conservan el corte previo.
+        if (!isHTTPError(error) || error.response.status !== 401) {
           return ky.stop;
         }
 
+        // Segundo 401 (retry ya consumido): se RELANZA el error original.
+        // `ky.stop` resolvería la promesa con `undefined` y el caller
+        // recibiría un TypeError al parsear la respuesta.
+        if (retryCount !== 1) {
+          throw error;
+        }
+
+        // Contrato backend (D-025): AUTH_REQUIRED = no hay artefacto de
+        // sesión alguno; SESSION_INVALID = el usuario ya no existe. Ninguno
+        // se recupera con POST /auth/refresh → cortar acá.
+        // Se RELANZA el 401 original (no `ky.stop`): en ky 2 `stop` resuelve
+        // la promesa con undefined en vez de rechazar, y los callers esperan
+        // el HTTPError. ACCESS_TOKEN_EXPIRED (o un code desconocido) sigue al
+        // refresh: puede haber refresh cookie válida.
+        const errorCode = normalizeErrorBody(error).code;
+        if (
+          errorCode === "AUTH_REQUIRED" ||
+          errorCode === "SESSION_INVALID"
+        ) {
+          throw error;
+        }
+
         // Skip refresh for public auth endpoints
-        try {
-          const url = new URL(error.request.url);
-          const path = url.pathname;
-          const apiPrefix =
-            process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
-          const relativePath = path.replace(
-            new URL(apiPrefix).pathname + "/",
-            "",
-          );
-          const publicEndpoints = [
-            "auth/login",
-            "auth/refresh",
-            "auth/logout",
-            "auth/forgot-password",
-            "auth/reset-password",
-            "auth/reset-password/validate",
-            "auth/register",
-            "auth/verify-email",
-          ];
-          if (publicEndpoints.some((ep) => relativePath.startsWith(ep))) {
-            return ky.stop;
-          }
-          // Wizard público de invitación (onboarding de concesionaria y de
-          // taller, D-106): el GET de validación es PÚBLICO y NUNCA debe
-          // disparar el refresh 401 (contrato: token inválido/vencido/usado →
-          // 404/400/409, jamás 401). El claim POST (auth opcional por cookie)
-          // sí puede devolver 401 AUTH_REQUIRED y en ese caso el refresh sí
-          // corresponde.
-          const isInvitationPreviewGet =
-            error.request.method === "GET" &&
-            (relativePath.startsWith("dealerships/wizard/invitations") ||
-              relativePath.startsWith("workshops/wizard/invitations") ||
-              relativePath.startsWith("users/wizard/invitations"));
-          if (isInvitationPreviewGet) {
-            return ky.stop;
-          }
-          // Reclamo de vehículo — API pública (F-1): los GET (bootstrap y
-          // challenge) son PÚBLICOS y jamás devuelven 401 (invalid/expired →
-          // 404/410). No deben disparar el refresh 401. El POST commit SÍ
-          // puede devolver 401 AUTH_REQUIRED (requiere sesión) o
-          // TICKET_EXPIRED; en ese caso el refresh corresponde.
-          const isPublicClaimGet =
-            error.request.method === "GET" &&
-            relativePath.startsWith("vehicle-claims/public/");
-          if (isPublicClaimGet) {
-            return ky.stop;
-          }
-        } catch {
-          // If URL parsing fails, allow refresh attempt
+        const relativePath = apiRelativePath(error.request.url);
+        const publicEndpoints = [
+          "auth/login",
+          "auth/refresh",
+          "auth/logout",
+          "auth/forgot-password",
+          "auth/reset-password",
+          "auth/reset-password/validate",
+          "auth/register",
+          "auth/verify-email",
+        ];
+        if (publicEndpoints.some((ep) => relativePath.startsWith(ep))) {
+          // No refrescar. Se RELANZA el 401 (no `ky.stop`: resolvería
+          // undefined y rompería el contrato del caller, p. ej.
+          // validateResetToken 401 → { valid: false }).
+          throw error;
+        }
+        // Wizard público de invitación (onboarding de concesionaria y de
+        // taller, D-106): el GET de validación es PÚBLICO y NUNCA debe
+        // disparar el refresh 401 (contrato: token inválido/vencido/usado →
+        // 404/400/409, jamás 401). El claim POST (auth opcional por cookie)
+        // sí puede devolver 401 AUTH_REQUIRED y en ese caso el refresh sí
+        // corresponde.
+        const isInvitationPreviewGet =
+          error.request.method === "GET" &&
+          (relativePath.startsWith("dealerships/wizard/invitations") ||
+            relativePath.startsWith("workshops/wizard/invitations") ||
+            relativePath.startsWith("users/wizard/invitations"));
+        if (isInvitationPreviewGet) {
+          throw error;
+        }
+        // Reclamo de vehículo — API pública (F-1): los GET (bootstrap y
+        // challenge) son PÚBLICOS y jamás devuelven 401 (invalid/expired →
+        // 404/410). No deben disparar el refresh 401. El POST commit SÍ
+        // puede devolver 401 AUTH_REQUIRED (requiere sesión) o
+        // TICKET_EXPIRED; en ese caso el refresh corresponde.
+        const isPublicClaimGet =
+          error.request.method === "GET" &&
+          relativePath.startsWith("vehicle-claims/public/");
+        if (isPublicClaimGet) {
+          throw error;
         }
 
         // Coordinate concurrent refreshes — only one refresh at a time
         if (isRefreshing && refreshPromise) {
-          await refreshPromise;
+          try {
+            await refreshPromise;
+          } catch {
+            // El refresh compartido falló: todos los waiters propagan el
+            // 401 original (mismo contrato que el owner).
+            throw error;
+          }
           return; // Continue retry with updated cookies
         }
 
         isRefreshing = true;
         refreshPromise = api
           .post("auth/refresh")
-          .then(() => {})
+          .then((response) => {
+            // Defensa: si un hook corta el flujo con `ky.stop`, ky resuelve
+            // con `undefined` en vez de rechazar. Un refresh sin respuesta
+            // NUNCA es éxito: se rechaza con el 401 original.
+            if (!response) {
+              throw error;
+            }
+          })
           .catch((refreshError: unknown) => {
             // Refresh failed → propagate error to stop retry
             throw refreshError;
@@ -818,11 +888,28 @@ export const vehicleApi = {
   // F-014 — Vehicle history / timeline (GET :id/history, read-only)
   // -----------------------------------------------------------------------
 
-  /** GET vehicles/:id/history → { transfers, mileages, ownerships } (F-014 / D-052). */
-  getVehicleHistory: (vehicleId: string) =>
+  /**
+   * GET vehicles/:id/history?page&limit → 4 fuentes paginadas
+   * (`{ transfers, mileages, ownerships, careEpisodes }`, cada una
+   * `{ data, meta }`). La misma página aplica a las cuatro (F-014 / D-052).
+   */
+  getVehicleHistory: (
+    vehicleId: string,
+    { page = 1, limit = 20 }: PageQuery = {},
+  ) =>
     api
-      .get(`vehicles/${vehicleId}/history`)
-      .json<VehicleHistoryResponse>()
+      .get(`vehicles/${vehicleId}/history`, {
+        searchParams: { page, limit },
+      })
+      .json<VehicleHistoryRawResponse>()
+      .then(
+        (raw): VehicleHistoryResponse => ({
+          transfers: toPage(raw.transfers),
+          mileages: toPage(raw.mileages),
+          ownerships: toPage(raw.ownerships),
+          careEpisodes: toPage(raw.careEpisodes),
+        }),
+      )
       .catch(toApiError),
 
   // -----------------------------------------------------------------------
@@ -834,18 +921,20 @@ export const vehicleApi = {
   // que la UI no muestre PII ni dependa del lado presente.
   // -----------------------------------------------------------------------
 
-  /** GET vehicles/transfers/incoming → transferencias dirigidas al usuario actual. */
-  listIncomingTransfers: () =>
+  /** GET vehicles/transfers/incoming?page&limit → transferencias dirigidas al usuario actual. */
+  listIncomingTransfers: ({ page = 1, limit = 20 }: PageQuery = {}) =>
     api
-      .get("vehicles/transfers/incoming")
-      .json<VehicleTransferListItem[]>()
+      .get("vehicles/transfers/incoming", { searchParams: { page, limit } })
+      .json<VehicleTransfersResponse | VehicleTransferListItem[]>()
+      .then((res) => toPage(res))
       .catch(toApiError),
 
-  /** GET vehicles/transfers/outgoing → transferencias iniciadas por el usuario actual. */
-  listOutgoingTransfers: () =>
+  /** GET vehicles/transfers/outgoing?page&limit → transferencias iniciadas por el usuario actual. */
+  listOutgoingTransfers: ({ page = 1, limit = 20 }: PageQuery = {}) =>
     api
-      .get("vehicles/transfers/outgoing")
-      .json<VehicleTransferListItem[]>()
+      .get("vehicles/transfers/outgoing", { searchParams: { page, limit } })
+      .json<VehicleTransfersResponse | VehicleTransferListItem[]>()
+      .then((res) => toPage(res))
       .catch(toApiError),
 
   /**
@@ -963,7 +1052,7 @@ export const vehicleApi = {
 // ---------------------------------------------------------------------------
 
 export const careEpisodeApi = {
-  /** F-020 RF-2: busca vehículo por patente EXACTA (normalizada trim+uppercase, D-037/D-042). Sin PII. */
+  /** F-020 RF-2: busca vehículo por patente EXACTA (normalizada trim+uppercase, D-037/D-042). El celular del propietario viene como sugerencia con origen/fecha para precargar el check-in. */
   lookupVehicleByPlate: (plate: string) =>
     api
       .get("care-episodes/lookup", { searchParams: { plate } })
@@ -1276,6 +1365,136 @@ export const workshopApi = {
       .catch(toApiError),
 
   // -------------------------------------------------------------------------
+  // Lecturas del contexto MIEMBRO (Fase 0/1 del detalle de taller).
+  //
+  // Los tres endpoints YA existen en backend y exigen, además de membresía
+  // activa, un permiso del rol del taller:
+  // - GET /workshops/:id/members     → `member.list`
+  // - GET /workshops/:id/invitations → `member.invitation.list`
+  // - GET /workshops/:id/roles       → `workshop.roles.list`
+  //
+  // ContextGuard valida que el taller del path coincida con el contexto activo
+  // (los headers `X-Context-*` los inyecta `injectActiveContextHeaders` en la
+  // capa base: no se duplican acá).
+  //
+  // SIN mutaciones en esta fase (invitar/editar rol/quitar miembro quedan
+  // fuera de alcance).
+  // -------------------------------------------------------------------------
+
+  /** GET /workshops/:id/members → miembros no inactivos (`member.list`). */
+  listMembers: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/members`)
+      .json<WorkshopMember[]>()
+      .catch(toApiError),
+
+  /**
+   * GET /workshops/:id/invitations → invitaciones del taller
+   * (`member.invitation.list`). El listado NO incluye `token` (se entrega una
+   * sola vez al crear): la UI no lo muestra ni lo inventa.
+   */
+  listInvitations: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/invitations`)
+      .json<WorkshopInvitation[]>()
+      .catch(toApiError),
+
+  /**
+   * GET /workshops/:id/roles → roles del taller con permisos incluidos
+   * (`workshop.roles.list`). Es la única fuente real de `priority` accesible
+   * a un miembro (GET /auth/me no la expone).
+   */
+  listRoles: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/roles`)
+      .json<WorkshopRole[]>()
+      .catch(toApiError),
+
+  /**
+   * GET /workshops/:id/permissions → catálogo ACOTADO de permisos asignables a
+   * roles del taller (`workshop.roles.list`). El backend excluye los módulos de
+   * plataforma (`admin`), ordena por module/code y valida el contexto WORKSHOP.
+   */
+  listAssignablePermissions: (workshopId: string) =>
+    api
+      .get(`workshops/${workshopId}/permissions`)
+      .json<WorkshopAssignablePermission[]>()
+      .catch(toApiError),
+
+  /**
+   * PATCH /workshops/:id/roles/:roleId → actualiza un rol del taller
+   * (`workshop.roles.update`). Para roles `isSystem` el backend SOLO acepta
+   * `permissionCodes`; la identidad (code/name/description/priority/isSystem)
+   * se rechaza con 403. Para roles custom acepta name/description/priority/
+   * permissionCodes. Ver `workshop-role-errors.ts` para 400/409.
+   */
+  updateWorkshopRole: (
+    workshopId: string,
+    roleId: string,
+    input: { permissionCodes: string[] },
+  ) =>
+    api
+      .patch(`workshops/${workshopId}/roles/${roleId}`, { json: input })
+      .json<WorkshopRole>()
+      .catch(toApiError),
+
+  /** PATCH /workshops/:id/roles/:roleId para roles custom (Fase 3). */
+  updateWorkshopRoleDetails: (
+    workshopId: string,
+    roleId: string,
+    input: UpdateWorkshopRoleDetailsInput,
+  ) =>
+    api
+      .patch(`workshops/${workshopId}/roles/${roleId}`, { json: input })
+      .json<WorkshopRole>()
+      .catch(toApiError),
+
+  /** POST /workshops/:id/roles (`workshop.roles.create`). */
+  createWorkshopRole: (workshopId: string, input: CreateWorkshopRoleInput) =>
+    api
+      .post(`workshops/${workshopId}/roles`, { json: input })
+      .json<WorkshopRole>()
+      .catch(toApiError),
+
+  /** DELETE /workshops/:id/roles/:roleId (`workshop.roles.delete`). */
+  deleteWorkshopRole: (workshopId: string, roleId: string) =>
+    api
+      .delete(`workshops/${workshopId}/roles/${roleId}`)
+      .then(() => undefined)
+      .catch(toApiError),
+
+  /**
+   * POST /workshops/:id/invitations (`member.invite`).
+   * La respuesta incluye `token` una sola vez: la UI debe mostrarlo/copiarlo.
+   */
+  inviteWorkshopMember: (
+    workshopId: string,
+    input: InviteWorkshopMemberInput,
+  ) =>
+    api
+      .post(`workshops/${workshopId}/invitations`, { json: input })
+      .json<WorkshopInvitationCreated>()
+      .catch(toApiError),
+
+  /** PATCH /workshops/:id/members/:memberId/role (`member.role.update`). */
+  updateWorkshopMemberRole: (
+    workshopId: string,
+    memberId: string,
+    input: UpdateWorkshopMemberRoleInput,
+  ) =>
+    api
+      .patch(`workshops/${workshopId}/members/${memberId}/role`, { json: input })
+      .then(() => undefined)
+      .catch(toApiError),
+
+  /** DELETE /workshops/:id/members/:memberId (`member.remove`). */
+  removeWorkshopMember: (workshopId: string, memberId: string) =>
+    api
+      .delete(`workshops/${workshopId}/members/${memberId}`)
+      .then(() => undefined)
+      .catch(toApiError),
+
+  // -------------------------------------------------------------------------
   // Especialidades del taller (auto-servicio "Mi taller", pestaña
   // Especialidades). Cuatro endpoints YA existentes en backend:
   // - GET    /workshops/:id/specialties        → WorkshopGuard (cualquier
@@ -1388,11 +1607,12 @@ export const dealershipApi = {
       .json<Dealership>()
       .catch(toApiError),
 
-  /** GET /dealerships/:id/vehicles → vehículos en exhibición (panel). */
-  listVehicles: (id: string) =>
+  /** GET /dealerships/:id/vehicles?page&limit → vehículos en exhibición (panel). */
+  listVehicles: (id: string, { page = 1, limit = 20 }: PageQuery = {}) =>
     api
-      .get(`dealerships/${id}/vehicles`)
-      .json<DealershipExhibitionVehicle[]>()
+      .get(`dealerships/${id}/vehicles`, { searchParams: { page, limit } })
+      .json<DealershipExhibitionResponse | DealershipExhibitionVehicle[]>()
+      .then((res) => toPage(res))
       .catch(toApiError),
 
   /** GET /dealerships/:id/members → miembros (espejo workshops). */
@@ -1642,6 +1862,20 @@ export const vehicleClaimApi = {
 // El prefijo `admin/` no inyecta headers de contexto (workspace PLATFORM).
 // ---------------------------------------------------------------------------
 
+/**
+ * Deriva los códigos de permiso de un rol de tenant desde las filas puente
+ * RolePermission que devuelve el backend (`permissions[].permission.code`).
+ * Descarta asignaciones sin permiso o sin código y deduplica repetidos.
+ */
+function mapRolePermissionCodes(
+  permissions: AdminEntityRoleItem["permissions"],
+): string[] {
+  const codes = (permissions ?? [])
+    .map((assignment) => assignment.permission?.code)
+    .filter((code): code is string => Boolean(code));
+  return [...new Set(codes)];
+}
+
 export const adminApi = {
   /** GET /admin/dealerships → envelope paginado filtrable por status. */
   listDealerships: ({
@@ -1877,6 +2111,15 @@ export const adminApi = {
     api
       .get(`admin/workshops/${encodeURIComponent(workshopId)}/roles`)
       .json<AdminEntityRoleItem[]>()
+      .then((items) =>
+        items.map(
+          (item) =>
+            ({
+              ...item,
+              permissionCodes: mapRolePermissionCodes(item.permissions),
+            }) as TenantRole,
+        ),
+      )
       .catch(toApiError),
 
   /** POST /admin/workshops/:id/members { email, roleId } — alta directa (el email debe pertenecer a un usuario registrado). Reactiva membresía inactive previa si existía; `reactivated` lo distingue. */
@@ -1932,6 +2175,15 @@ export const adminApi = {
     api
       .get(`admin/dealerships/${encodeURIComponent(dealershipId)}/roles`)
       .json<AdminEntityRoleItem[]>()
+      .then((items) =>
+        items.map(
+          (item) =>
+            ({
+              ...item,
+              permissionCodes: mapRolePermissionCodes(item.permissions),
+            }) as TenantRole,
+        ),
+      )
       .catch(toApiError),
 
   /** POST /admin/dealerships/:id/members { email, roleId } — alta directa; reactiva membresía inactive si existía; `reactivated` lo distingue. */
@@ -1965,6 +2217,121 @@ export const adminApi = {
     api
       .delete(
         `admin/dealerships/${encodeURIComponent(dealershipId)}/members/${encodeURIComponent(memberId)}`,
+      )
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  // -----------------------------------------------------------------------
+  // Permisos de plataforma (workspace admin) — sin envoltura { data, meta }.
+  // -----------------------------------------------------------------------
+
+  /** GET /api/admin/permissions?module= → Permission[] */
+  listPermissions: ({
+    module,
+  }: {
+    module?: string;
+  } = {}) =>
+    api
+      .get("admin/permissions", {
+        searchParams: { ...(module ? { module } : {}) },
+      })
+      .json<Permission[]>()
+      .catch(toApiError),
+
+  /** POST /api/admin/permissions → Permission (code se deriva en backend). */
+  createPermission: (input: CreatePermissionInput) =>
+    api.post("admin/permissions", { json: input }).json<Permission>().catch(toApiError),
+
+  /** PATCH /api/admin/permissions/:id → Permission. */
+  updatePermission: (id: string, input: UpdatePermissionInput) =>
+    api
+      .patch(`admin/permissions/${encodeURIComponent(id)}`, { json: input })
+      .json<Permission>()
+      .catch(toApiError),
+
+  /** DELETE /api/admin/permissions/:id → 409 si el permiso está en uso. */
+  deletePermission: (id: string) =>
+    api
+      .delete(`admin/permissions/${encodeURIComponent(id)}`)
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  // -----------------------------------------------------------------------
+  // Roles de taller (workspace admin) — sin envoltura { data, meta }.
+  // -----------------------------------------------------------------------
+
+  /** POST /api/admin/workshops/:workshopId/roles → TenantRole */
+  createWorkshopRole: (
+    workshopId: string,
+    input: CreateTenantRoleInput,
+  ) =>
+    api
+      .post(
+        `admin/workshops/${encodeURIComponent(workshopId)}/roles`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** PATCH /api/admin/workshops/:workshopId/roles/:roleId → TenantRole */
+  updateWorkshopRole: (
+    workshopId: string,
+    roleId: string,
+    input: UpdateTenantRoleInput,
+  ) =>
+    api
+      .patch(
+        `admin/workshops/${encodeURIComponent(workshopId)}/roles/${encodeURIComponent(roleId)}`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** DELETE /api/admin/workshops/:workshopId/roles/:roleId → 400 si tiene miembros/invitaciones. */
+  deleteWorkshopRole: (workshopId: string, roleId: string) =>
+    api
+      .delete(
+        `admin/workshops/${encodeURIComponent(workshopId)}/roles/${encodeURIComponent(roleId)}`,
+      )
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  // -----------------------------------------------------------------------
+  // Roles de concesionaria (workspace admin) — sin envoltura { data, meta }.
+  // -----------------------------------------------------------------------
+
+  /** POST /api/admin/dealerships/:dealershipId/roles → TenantRole */
+  createDealershipRole: (
+    dealershipId: string,
+    input: CreateTenantRoleInput,
+  ) =>
+    api
+      .post(
+        `admin/dealerships/${encodeURIComponent(dealershipId)}/roles`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** PATCH /api/admin/dealerships/:dealershipId/roles/:roleId → TenantRole */
+  updateDealershipRole: (
+    dealershipId: string,
+    roleId: string,
+    input: UpdateTenantRoleInput,
+  ) =>
+    api
+      .patch(
+        `admin/dealerships/${encodeURIComponent(dealershipId)}/roles/${encodeURIComponent(roleId)}`,
+        { json: input },
+      )
+      .json<TenantRole>()
+      .catch(toApiError),
+
+  /** DELETE /api/admin/dealerships/:dealershipId/roles/:roleId → 400 si tiene miembros/invitaciones. */
+  deleteDealershipRole: (dealershipId: string, roleId: string) =>
+    api
+      .delete(
+        `admin/dealerships/${encodeURIComponent(dealershipId)}/roles/${encodeURIComponent(roleId)}`,
       )
       .then(() => undefined as void)
       .catch(toApiError),

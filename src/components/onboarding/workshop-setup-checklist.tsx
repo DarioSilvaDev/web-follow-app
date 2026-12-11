@@ -21,7 +21,7 @@
 
 import { useRouter } from "next/navigation";
 import { ArrowRight, Circle, CircleCheck, Flag } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TourLauncher } from "@/components/onboarding/tour-launcher";
 import { TOUR_FLAG_MAP } from "@/lib/onboarding/tour-registry";

@@ -26,11 +26,12 @@ import {
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { dealershipApi } from "@/lib/api";
-import { cn } from "cn";
+import { dealershipKeys } from "@/lib/query-keys";
+import { cn } from "@/lib/utils";
 
 export default function DealershipsPage() {
   const mineQuery = useQuery({
-    queryKey: ["dealerships-mine"],
+    queryKey: dealershipKeys.mine(),
     queryFn: () => dealershipApi.listMine(),
   });
 

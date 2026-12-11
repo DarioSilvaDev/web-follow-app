@@ -21,6 +21,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { adminApi } from "@/lib/api";
+import { adminEntityKeys } from "@/lib/query-keys";
 import { resolveRemoveMemberError } from "@/lib/admin-errors";
 import type { MemberEntityType } from "./change-member-role-dialog";
 
@@ -51,7 +52,7 @@ export function RemoveMemberDialog({
         : adminApi.removeDealershipMember(entityId, memberId),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["admin-entity-members", entityType, entityId],
+        queryKey: adminEntityKeys(entityType, entityId).members(),
       });
       setDialogError(null);
       setOpen(false);

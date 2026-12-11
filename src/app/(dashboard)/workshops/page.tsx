@@ -26,10 +26,11 @@ import {
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { workshopApi } from "@/lib/api";
+import { workshopKeys } from "@/lib/query-keys";
 
 export default function WorkshopsPage() {
   const mineQuery = useQuery({
-    queryKey: ["workshops-mine"],
+    queryKey: workshopKeys.mine(),
     queryFn: () => workshopApi.listMine(),
   });
 

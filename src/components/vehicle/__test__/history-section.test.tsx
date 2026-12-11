@@ -16,6 +16,8 @@ import { HistorySection } from "@/components/vehicle/history-section";
 import type {
   VehicleCareEpisode,
   VehicleHistoryResponse,
+  VehicleMileage,
+  VehicleOwnership,
   VehicleTransfer,
 } from "@/types/vehicle";
 
@@ -70,15 +72,31 @@ function makeCareEpisode(
   };
 }
 
+function pageOf<T>(data: T[]) {
+  return {
+    data,
+    meta: {
+      total: data.length,
+      page: 1,
+      limit: 20,
+      totalPages: data.length > 0 ? 1 : 0,
+    },
+  };
+}
+
 function historyWith(
-  overrides: Partial<VehicleHistoryResponse> = {},
+  overrides: Partial<{
+    transfers: VehicleTransfer[];
+    mileages: VehicleMileage[];
+    ownerships: VehicleOwnership[];
+    careEpisodes: VehicleCareEpisode[];
+  }> = {},
 ): VehicleHistoryResponse {
   return {
-    transfers: [],
-    mileages: [],
-    ownerships: [],
-    careEpisodes: [],
-    ...overrides,
+    transfers: pageOf(overrides.transfers ?? []),
+    mileages: pageOf(overrides.mileages ?? []),
+    ownerships: pageOf(overrides.ownerships ?? []),
+    careEpisodes: pageOf(overrides.careEpisodes ?? []),
   };
 }
 

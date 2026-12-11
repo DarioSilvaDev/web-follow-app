@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { typeScale } from "./type-scale";
 
 /**

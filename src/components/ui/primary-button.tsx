@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { typeScale } from "./type-scale";
 

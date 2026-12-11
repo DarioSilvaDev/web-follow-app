@@ -16,6 +16,8 @@
  * dato puro a los componentes presentacionales del shell.
  */
 
+import type { PermissionCode } from "@/constants/permissions";
+import { PERMISSIONS } from "@/constants/permissions";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeftRight,
@@ -38,6 +40,11 @@ export interface NavItem {
    * `/dealerships/<id>` marca "Concesionarias" y `/workshops/<id>` "Talleres").
    */
   exact?: boolean;
+  /**
+   * Permiso requerido para ver el item (gate de UX). `can` decide;
+   * si no se pasa `can`, el item se rendersiza igual (compatibilidad).
+   */
+  permission?: PermissionCode;
 }
 
 export interface NavSection {
@@ -60,8 +67,13 @@ export interface NavVisibility {
   singleWorkshopId?: string | null;
   /** Hay membresía de concesionaria → item "Concesionarias". */
   hasDealerships: boolean;
-  /** Acceso de admin de workspace → item "Administración". */
-  isAdmin: boolean;
+  /**
+   * Acceso de admin de workspace → item "Administración".
+   * Compatibilidad: si se pasa `can`, el permiso del item manda.
+   */
+  isAdmin?: boolean;
+  /** Gate de permisos de la sesión (usePermission().can). */
+  can?: (permission: PermissionCode) => boolean;
 }
 
 /**
@@ -73,7 +85,10 @@ export function buildNavSections({
   singleWorkshopId,
   hasDealerships,
   isAdmin,
+  can,
 }: NavVisibility): NavSection[] {
+  const visible = (item: NavItem): boolean =>
+    !item.permission || !can || can(item.permission);
   const garage: NavItem[] = [
     { href: "/dashboard", label: "Inicio", icon: LayoutDashboard, exact: true },
     { href: "/vehicles", label: "Mis vehículos", icon: Car },
@@ -102,8 +117,13 @@ export function buildNavSections({
     { href: "/transferencias", label: "Transferencias", icon: ArrowLeftRight },
   ];
 
-  if (isAdmin) {
-    gestion.push({ href: "/admin", label: "Administración", icon: Shield });
+  if (isAdmin || can?.(PERMISSIONS.adminDashboard)) {
+    gestion.push({
+      href: "/admin",
+      label: "Administración",
+      icon: Shield,
+      permission: PERMISSIONS.adminDashboard,
+    });
   }
 
   gestion.push({
@@ -114,8 +134,8 @@ export function buildNavSections({
   });
 
   return [
-    { title: "Mi garage", items: garage },
-    { title: "Gestión", items: gestion },
+    { title: "Mi garage", items: garage.filter(visible) },
+    { title: "Gestión", items: gestion.filter(visible) },
   ];
 }
 

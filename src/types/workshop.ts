@@ -158,3 +158,154 @@ export interface CreateBranchInput {
    */
   isHeadquarters?: boolean;
 }
+
+/* ------------------------------------------------------------------------ */
+/* Contexto MIEMBRO del taller (autoservicio "Mi taller")                     */
+/*                                                                           */
+/* Contratos reales (api-follow-app, módulo workshops):                       */
+/* - GET /workshops/:id/members      → MemberResponseDto[]  (`member.list`)  */
+/* - GET /workshops/:id/invitations  → proyección de listado                 */
+/*   (`member.invitation.list`): SIN `token` ni `invitedBy`.                 */
+/* - GET /workshops/:id/roles        → WorkshopRole[] con `permissions`      */
+/*   incluidos (`workshop.roles.list`).                                      */
+/*                                                                           */
+/* Todos exigen contexto WORKSHOP (headers X-Context-*) + membresía activa.  */
+/* ------------------------------------------------------------------------ */
+
+/** Rol embebido en miembros/invitaciones: `{ id, code, name }` (select del backend). */
+export interface WorkshopRoleRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/** `GET /workshops/:id/members` → MemberResponseDto. */
+export interface WorkshopMember {
+  id: string;
+  userId: string;
+  workshopId: string;
+  roleId: string;
+  defaultBranchId: string | null;
+  /** MemberStatus: pending | active | inactive | suspended */
+  status: string;
+  joinedAt: string;
+  leftAt: string | null;
+  user?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+  };
+  role?: WorkshopRoleRef;
+}
+
+/**
+ * `GET /workshops/:id/invitations` → proyección de listado.
+ *
+ * El backend omite a propósito `token` y `invitedBy` (el token se entrega una
+ * sola vez al crear la invitación): NO agregar esos campos acá ni en la UI.
+ */
+export interface WorkshopInvitation {
+  id: string;
+  workshopId: string;
+  roleId: string;
+  invitedById: string;
+  email: string;
+  expiresAt: string;
+  /** InvitationStatus: pending | accepted | expired | revoked */
+  status: string;
+  acceptedAt: string | null;
+  createdAt: string;
+  role?: WorkshopRoleRef;
+}
+
+/**
+ * Fila puente `WorkshopRolePermission` con el `Permission` anidado
+ * (include del handler de listado). La UI solo cuenta/deriva códigos.
+ */
+export interface WorkshopRolePermissionRef {
+  id?: string;
+  roleId?: string;
+  permissionId?: string;
+  permission?: {
+    id?: string;
+    code: string;
+    module?: string;
+    resource?: string;
+    action?: string;
+  } | null;
+}
+
+/**
+ * `GET /workshops/:id/roles` → entidad `WorkshopRole` de Prisma con
+ * `permissions` incluidos. `priority` es la fuente real del gate de
+ * administrador del taller (ver `use-workshop-admin.ts`).
+ */
+export interface WorkshopRole {
+  id: string;
+  workshopId: string;
+  code: string;
+  name: string;
+  description: string | null;
+  isSystem: boolean;
+  priority: number;
+  createdAt: string;
+  permissions?: WorkshopRolePermissionRef[];
+}
+
+/**
+ * `GET /workshops/:id/permissions` → catálogo acotado de permisos asignables
+ * a roles del taller (el backend excluye los módulos de plataforma `admin`).
+ * Es la entidad `Permission` de Prisma: la UI solo usa code/module/description.
+ */
+export interface WorkshopAssignablePermission {
+  id: string;
+  module: string;
+  resource: string;
+  action: string;
+  code: string;
+  description?: string | null;
+  createdAt?: string;
+}
+
+/** Body de PATCH /workshops/:id/roles/:roleId (roles del sistema: único campo). */
+export interface UpdateWorkshopRoleInput {
+  permissionCodes: string[];
+}
+
+/** PATCH /workshops/:id/roles/:roleId para roles CUSTOM (no isSystem). */
+export interface UpdateWorkshopRoleDetailsInput {
+  name?: string;
+  description?: string;
+  priority?: number;
+  permissionCodes?: string[];
+}
+
+/** POST /workshops/:id/roles */
+export interface CreateWorkshopRoleInput {
+  code: string;
+  name: string;
+  description?: string;
+  priority: number;
+  permissionCodes: string[];
+}
+
+/** POST /workshops/:id/invitations */
+export interface InviteWorkshopMemberInput {
+  email: string;
+  roleId: string;
+}
+
+/** PATCH /workshops/:id/members/:memberId/role */
+export interface UpdateWorkshopMemberRoleInput {
+  roleId: string;
+}
+
+/**
+ * Respuesta de creación de invitación. El `token` se entrega UNA sola vez acá
+ * (el listado no lo incluye). La UI debe mostrarlo/permitir copiarlo y no
+ * asumir que podrá recuperarlo después.
+ */
+export interface WorkshopInvitationCreated extends WorkshopInvitation {
+  token?: string;
+}

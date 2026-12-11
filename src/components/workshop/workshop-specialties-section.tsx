@@ -54,6 +54,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { workshopApi } from "@/lib/api";
+import { careEpisodeKeys, workshopKeys } from "@/lib/query-keys";
 import { TourLauncher } from "@/components/onboarding/tour-launcher";
 import { canInWorkshop } from "@/lib/admin-access";
 import { useAuth } from "@/hooks/use-auth";
@@ -89,7 +90,7 @@ export function WorkshopSpecialtiesSection({
   const [pendingRemoveId, setPendingRemoveId] = useState<string | null>(null);
 
   const specialtiesQuery = useQuery({
-    queryKey: ["workshop-specialties", workshop.id],
+    queryKey: workshopKeys.specialties(workshop.id),
     queryFn: () => workshopApi.listSpecialties(workshop.id),
   });
 
@@ -99,7 +100,7 @@ export function WorkshopSpecialtiesSection({
   // El catálogo solo se pide cuando hay permiso y el selector está abierto:
   // para leer lo ya cargado no aporta.
   const catalogQuery = useQuery({
-    queryKey: ["specialty-catalog"],
+    queryKey: workshopKeys.specialtyCatalog(),
     queryFn: () => workshopApi.listSpecialtyCatalog(),
     enabled: canManage && showPicker,
   });
@@ -121,13 +122,13 @@ export function WorkshopSpecialtiesSection({
 
   const invalidateSpecialties = async () => {
     await queryClient.invalidateQueries({
-      queryKey: ["workshop-specialties", workshop.id],
+      queryKey: workshopKeys.specialties(workshop.id),
     });
     // El catálogo de tipos de atención del check-in se deriva de las
     // especialidades: sin esto, el aviso "todavía no cargó especialidades"
     // persistiría en /atenciones/nueva hasta el próximo refetch.
     await queryClient.invalidateQueries({
-      queryKey: ["care-episode-service-types"],
+      queryKey: careEpisodeKeys.serviceTypesAll(),
     });
   };
 

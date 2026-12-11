@@ -9,7 +9,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DealershipExhibitionSection } from "@/components/dealership/dealership-exhibition-section";
 
@@ -20,6 +21,19 @@ vi.mock("@/lib/api", () => ({
     listVehicles: (...args: unknown[]) => mockListVehicles(...args),
   },
 }));
+
+function pageOf<T>(data: T[], meta?: Partial<{ total: number; page: number; limit: number; totalPages: number }>) {
+  return {
+    data,
+    meta: {
+      total: data.length,
+      page: 1,
+      limit: 20,
+      totalPages: data.length > 0 ? 1 : 0,
+      ...meta,
+    },
+  };
+}
 
 // El panel QR solo se monta al accionar Vender/Devolver; fuera de alcance acá.
 vi.mock("@/components/transfer/qr-transfer-panel", () => ({
@@ -51,7 +65,7 @@ beforeEach(() => {
 
 describe("DealershipExhibitionSection", () => {
   it("lista los vehículos en exhibición y enlaza la patente al detalle del vehículo", async () => {
-    mockListVehicles.mockResolvedValue([VEHICLE]);
+    mockListVehicles.mockResolvedValue(pageOf([VEHICLE]));
     renderSection();
 
     const link = await screen.findByRole("link", { name: "BCD234" });
@@ -60,11 +74,14 @@ describe("DealershipExhibitionSection", () => {
       screen.getByText(/Renault Sandero/),
     ).toBeInTheDocument();
 
-    expect(mockListVehicles).toHaveBeenCalledWith("d1");
+    expect(mockListVehicles).toHaveBeenCalledWith("d1", {
+      page: 1,
+      limit: 20,
+    });
   });
 
   it("expone las acciones Vender y Devolver por vehículo", async () => {
-    mockListVehicles.mockResolvedValue([VEHICLE]);
+    mockListVehicles.mockResolvedValue(pageOf([VEHICLE]));
     renderSection();
 
     expect(
@@ -76,11 +93,37 @@ describe("DealershipExhibitionSection", () => {
   });
 
   it("muestra empty state cuando no hay vehículos en exhibición", async () => {
-    mockListVehicles.mockResolvedValue([]);
+    mockListVehicles.mockResolvedValue(pageOf([]));
     renderSection();
 
     expect(
       await screen.findByText(/no hay vehículos en exhibición todavía/i),
     ).toBeInTheDocument();
+  });
+
+  it("pagina con la meta del backend (page/limit en la query)", async () => {
+    mockListVehicles
+      .mockResolvedValueOnce(
+        pageOf([VEHICLE], { total: 21, page: 1, totalPages: 2 }),
+      )
+      .mockResolvedValueOnce(
+        pageOf([{ ...VEHICLE, id: "v2", licensePlate: "EFG456" }], {
+          total: 21,
+          page: 2,
+          totalPages: 2,
+        }),
+      );
+    renderSection();
+
+    await screen.findByText("BCD234");
+    await userEvent.click(screen.getByRole("button", { name: /siguiente/i }));
+
+    await waitFor(() => {
+      expect(mockListVehicles).toHaveBeenLastCalledWith("d1", {
+        page: 2,
+        limit: 20,
+      });
+    });
+    expect(await screen.findByText("EFG456")).toBeInTheDocument();
   });
 });

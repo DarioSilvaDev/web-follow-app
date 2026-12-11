@@ -60,7 +60,7 @@ export function PhotosSection({
 
   const invalidate = () =>
     queryClient.invalidateQueries({
-      queryKey: [...vehicleKeys.detail(vehicleId), "photos"],
+      queryKey: vehicleKeys.photos(vehicleId),
     });
 
   const uploadPhoto = useMutation({

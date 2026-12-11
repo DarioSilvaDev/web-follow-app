@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 /**
  * Detalle admin de concesionaria — /admin/dealerships/[id] (D-106, espejo de
@@ -26,7 +26,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, Store } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminBreadcrumb } from "@/components/admin/admin-breadcrumb";
 import { EntityNotFoundState } from "@/components/admin/entity-not-found-state";
@@ -41,31 +41,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { PERMISSIONS } from "@/constants/permissions";
 import { useAuth } from "@/hooks/use-auth";
-import { adminApi, isHTTPError } from "@/lib/api";
+import { adminApi } from "@/lib/api";
+import { adminDealershipKeys } from "@/lib/query-keys";
+import { errorStatus } from "@/lib/api-error";
 import { can } from "@/lib/admin-access";
+import { formatAdminDate } from "@/lib/admin-status";
 import {
   resolveAdminDealershipDetailError,
   resolveResendInvitationError,
   resolveUpdateDealershipStatusError,
 } from "@/lib/admin-errors";
-
-function errorStatus(error: unknown): number | undefined {
-  return isHTTPError(error)
-    ? error.response.status
-    : (error as { status?: number })?.status;
-}
-
-function formatDate(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("es-AR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
 
 export default function AdminDealershipDetailPage() {
   const params = useParams<{ id: string }>();
@@ -79,7 +66,7 @@ export default function AdminDealershipDetailPage() {
   );
 
   const dealershipQuery = useQuery({
-    queryKey: ["admin-dealership", dealershipId],
+    queryKey: adminDealershipKeys.detail(dealershipId),
     queryFn: () => adminApi.getDealership(dealershipId ?? ""),
     enabled: Boolean(dealershipId),
     retry: false,
@@ -89,9 +76,9 @@ export default function AdminDealershipDetailPage() {
     mutationFn: () => adminApi.resendInvitation(dealershipId ?? ""),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["admin-dealership", dealershipId],
+        queryKey: adminDealershipKeys.detail(dealershipId),
       });
-      queryClient.invalidateQueries({ queryKey: ["admin-dealerships"] });
+      queryClient.invalidateQueries({ queryKey: adminDealershipKeys.all });
       setBanner("Invitación reenviada al dueño.");
     },
     onError: (error) => {
@@ -104,9 +91,9 @@ export default function AdminDealershipDetailPage() {
       adminApi.updateDealershipStatus(dealershipId ?? "", { isActive }),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["admin-dealership", dealershipId],
+        queryKey: adminDealershipKeys.detail(dealershipId),
       });
-      queryClient.invalidateQueries({ queryKey: ["admin-dealerships"] });
+      queryClient.invalidateQueries({ queryKey: adminDealershipKeys.all });
       setStatusDialogOpen(false);
       setStatusDialogError(null);
       setBanner("Estado de la concesionaria actualizado.");
@@ -210,7 +197,7 @@ export default function AdminDealershipDetailPage() {
             <CardTitle className="text-xl">{dealership.name}</CardTitle>
             <CardDescription className="mt-1.5">
               {dealership.taxId ? <>CUIT {dealership.taxId}</> : "Sin CUIT"} ·
-              Alta {formatDate(dealership.createdAt)}
+              Alta {formatAdminDate(dealership.createdAt)}
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -352,6 +339,23 @@ export default function AdminDealershipDetailPage() {
         canManage={can(user, "admin.dealerships.members")}
         fallbackMembers={dealership.members}
       />
+
+      {can(user, PERMISSIONS.adminDealershipsMembers) && (
+        <Card>
+          <CardHeader className="flex items-start justify-between gap-4">
+            <CardTitle className="text-base">Roles de la concesionaria</CardTitle>
+          </CardHeader>
+          <CardContent className="py-3">
+            <Link
+              href={`/admin/dealerships/${dealership.id}/roles`}
+              className="flex items-center gap-2"
+            >
+              <Store className="h-4 w-4 shrink-0" />
+              <span className="text-sm font-medium">Gestionar roles y permisos</span>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       <AdminStatusChangeDialog
         open={statusDialogOpen}

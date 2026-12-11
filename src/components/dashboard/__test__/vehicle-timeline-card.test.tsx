@@ -54,17 +54,27 @@ function makeCareEpisode(
   };
 }
 
+const pageOf = <T,>(data: T[]) => ({
+  data,
+  meta: {
+    total: data.length,
+    page: 1,
+    limit: 20,
+    totalPages: data.length > 0 ? 1 : 0,
+  },
+});
+
 const EMPTY_HISTORY: VehicleHistoryResponse = {
-  transfers: [],
-  mileages: [],
-  ownerships: [],
-  careEpisodes: [],
+  transfers: pageOf([]),
+  mileages: pageOf([]),
+  ownerships: pageOf([]),
+  careEpisodes: pageOf([]),
 };
 
 function historyWithCare(
   episodes: VehicleCareEpisode[],
 ): VehicleHistoryResponse {
-  return { ...EMPTY_HISTORY, careEpisodes: episodes };
+  return { ...EMPTY_HISTORY, careEpisodes: pageOf(episodes) };
 }
 
 describe("VehicleTimelineCard", () => {

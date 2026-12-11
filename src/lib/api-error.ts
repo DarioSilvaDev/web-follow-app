@@ -1,7 +1,14 @@
+import { isHTTPError } from "ky";
+
 /**
- * Helper compartido para leer el status HTTP de un ApiError del cliente
- * (src/lib/api.ts). Usado por las secciones del detalle de vehículo.
+ * Helper compartido para leer el status HTTP de un error del cliente.
+ *
+ * Cubre las dos formas que circulan por la app:
+ * - `ApiError` normalizado por `toApiError` (src/lib/api.ts): `{ status }`.
+ * - `HTTPError` crudo de ky (cuando el error no pasó por el cliente):
+ *   `response.status`.
  */
 export function errorStatus(error: unknown): number | undefined {
-  return (error as { status?: number }).status;
+  if (isHTTPError(error)) return error.response.status;
+  return (error as { status?: number })?.status;
 }
