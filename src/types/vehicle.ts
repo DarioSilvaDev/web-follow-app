@@ -247,16 +247,51 @@ export interface VehicleTransferRow {
  * Fase 4 — transferencia por email o alias.
  *
  * Contrato congelado: `POST /vehicles/:id/transfer` recibe
- * `{ recipient: { type, value }, notes? }`.
+ * `{ recipient: { type, value }, notes?, confirmation: true }`.
  * - `type: "email"` → `value` es un email.
  * - `type: "alias"` → `value` es el alias SIN "@" (el backend normaliza
  *   lowercase igualmente; el frontend ya lo envía normalizado).
+ * - `confirmation` debe ser exactamente `true`: el backend lo exige
+ *   (`@Equals(true)` + re-validación) y el diálogo solo envía el POST desde
+ *   el paso de resumen/confirmación.
  */
 export type TransferRecipientType = "email" | "alias";
 
 export interface TransferRecipient {
   type: TransferRecipientType;
   value: string;
+}
+
+/**
+ * Fase 4 (ajuste UX) — preview del destinatario ANTES de confirmar.
+ *
+ * `POST /vehicles/:id/transfer/preview` es read-only: no crea la solicitud ni
+ * envía email. Nunca devuelve el email del destinatario (anti-enumeración /
+ * PII): solo nombre/apellido y el alias público (nullable).
+ */
+export interface TransferRecipientPreview {
+  id: string;
+  firstName: string;
+  lastName: string;
+  /** Alias público del destinatario — null si no tiene. */
+  alias: string | null;
+}
+
+/** Vehículo desnormalizado del preview (resumen completo antes de confirmar). */
+export interface TransferPreviewVehicle {
+  id: string;
+  /** Nombre de display resuelto por el backend (marca + modelo). */
+  name: string;
+  licensePlate: string;
+  manufactureYear: number | null;
+  modelYear: number | null;
+  color: string | null;
+}
+
+/** Respuesta de `POST /vehicles/:id/transfer/preview`. */
+export interface TransferPreview {
+  recipient: TransferRecipientPreview;
+  vehicle: TransferPreviewVehicle;
 }
 
 // ---------------------------------------------------------------------------

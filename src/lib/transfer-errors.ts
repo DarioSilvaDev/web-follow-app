@@ -18,6 +18,12 @@ export interface TransferApiError {
   status?: number;
   message?: string;
   code?: string;
+  /**
+   * Subcódigo estable del backend (`errors.code` en el body, p. ej.
+   * TRANSFER_PENDING / TRANSFER_SELF / TRANSFER_RECIPIENT_NOT_FOUND).
+   * `toApiError` (lib/api) propaga `errors` tal cual del body HTTP.
+   */
+  errors?: { code?: string };
 }
 
 /** Extrae el status HTTP de un error normalizado por `toApiError` (lib/api). */
@@ -28,6 +34,16 @@ export function transferErrorStatus(error: unknown): number | undefined {
 /** Extrae el mensaje crudo del backend (solo para clasificar internamente). */
 export function transferErrorMessage(error: unknown): string | undefined {
   return (error as TransferApiError)?.message;
+}
+
+/**
+ * Extrae el subcódigo estable del backend (`errors.code`). Es el identificador
+ * que mapea la UI; el `message` queda solo como fallback de compatibilidad
+ * (cuerpos viejos sin subcódigo). Nunca se muestra al usuario.
+ */
+export function transferErrorSubcode(error: unknown): string | undefined {
+  const code = (error as TransferApiError)?.errors?.code;
+  return typeof code === "string" && code ? code : undefined;
 }
 
 function isStatus(error: unknown, status: number): boolean {
@@ -42,8 +58,11 @@ function lowerMessage(error: unknown): string {
  * RF-6 / D-078: ya existe una transferencia pendiente para el vehículo.
  * El backend responde el mismo 400 que cualquier receptor inválido por
  * anti-enumeración, pero el flujo de UI lo distingue para sugerir el panel.
+ * Prioriza el subcódigo estable (`errors.code`) y cae al texto para cuerpos
+ * sin subcódigo.
  */
 export function isPendingTransferError(error: unknown): boolean {
+  if (transferErrorSubcode(error) === "TRANSFER_PENDING") return true;
   return (
     isStatus(error, 400) &&
     lowerMessage(error).includes("pending transfer for this vehicle")
@@ -83,6 +102,15 @@ export function createTransferErrorMessage(error: unknown): string {
     return PENDING_TRANSFER_MESSAGE;
   }
   if (isStatus(error, 400)) {
+    // Subcódigo estable primero; el texto del backend es solo fallback
+    // (compatibilidad con cuerpos sin `errors.code`).
+    const code = transferErrorSubcode(error);
+    if (code === "TRANSFER_SELF") {
+      return TRANSFER_SELF_MESSAGE;
+    }
+    if (code === "TRANSFER_RECIPIENT_NOT_FOUND") {
+      return TRANSFER_RECIPIENT_NOT_FOUND_MESSAGE;
+    }
     const text = lowerMessage(error);
     if (text.includes("yourself")) {
       return TRANSFER_SELF_MESSAGE;

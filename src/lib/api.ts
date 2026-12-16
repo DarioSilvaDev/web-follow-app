@@ -121,6 +121,7 @@ import type {
   TransferQrAcceptResult,
   TransferQrPreview,
   TransferQrRevokeResult,
+  TransferPreview,
   TransferRecipient,
   GeneratedTransferQr,
   VehicleVersion,
@@ -939,16 +940,35 @@ export const vehicleApi = {
 
   /**
    * POST vehicles/:id/transfer → crea transferencia pendiente (D-078 RF-1).
-   * Fase 4: el destinatario se identifica por email o alias (contrato congelado
-   * `{ recipient: { type, value }, notes? }`).
+   * Fase 4: el destinatario se identifica por email o alias.
+   *
+   * `confirmation: true` es obligatorio en el DTO del backend (`@Equals(true)`
+   * + re-validación en el handler, mismo contrato que la aceptación por QR):
+   * solo se envía tras el paso de resumen del diálogo. El tipo literal impide
+   * que un caller lo omita o envíe `false` en compile-time.
    */
   transferVehicle: (
     vehicleId: string,
-    dto: { recipient: TransferRecipient; notes?: string },
+    dto: { recipient: TransferRecipient; notes?: string; confirmation: true },
   ) =>
     api
       .post(`vehicles/${vehicleId}/transfer`, { json: dto })
       .json<VehicleTransferRow>()
+      .catch(toApiError),
+
+  /**
+   * POST vehicles/:id/transfer/preview → resumen read-only antes de confirmar:
+   * destinatario (nombre/apellido/alias, SIN email) y vehículo desnormalizado.
+   * No crea la solicitud ni envía email. Mismos errores que el alta (400
+   * genérico anti-enumeración / self, 403 no titular, 404 vehículo) + throttle.
+   */
+  previewTransferRecipient: (
+    vehicleId: string,
+    dto: { recipient: TransferRecipient },
+  ) =>
+    api
+      .post(`vehicles/${vehicleId}/transfer/preview`, { json: dto })
+      .json<TransferPreview>()
       .catch(toApiError),
 
   /** PATCH vehicles/transfers/:id/accept → acepta y completa la transferencia. */
