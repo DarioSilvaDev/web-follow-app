@@ -52,6 +52,13 @@ import type {
 
 const OWNER_RECOVERY_HELP_ID = "owner-recovery-help";
 
+/**
+ * Módulos que nunca se asignan a roles de taller. Espejo del backend
+ * (`WORKSHOP_NON_ASSIGNABLE_PERMISSION_MODULES` en api-follow-app:
+ * plataforma `admin` + concesionaria `dealership`).
+ */
+const WORKSHOP_NON_ASSIGNABLE_MODULES = ["admin", "dealership"] as const;
+
 export interface WorkshopSystemRolePermissionsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -141,13 +148,16 @@ export function WorkshopSystemRolePermissionsDialog({
   );
 
   const rawCatalog = permissionsQuery.data ?? [];
-  // Defensa: el backend ya excluye `admin`, pero si alguna vez lo incluyera,
-  // estos permisos no son asignables a un rol de taller.
-  const hasPlatformPermissions = rawCatalog.some(
-    (permission) => permission.module === "admin",
+  // Defensa: el backend ya excluye `admin` y `dealership`
+  // (`WORKSHOP_NON_ASSIGNABLE_PERMISSION_MODULES`), pero si alguna vez los
+  // incluyera, no son asignables a un rol de taller.
+  const nonAssignableModules: readonly string[] =
+    WORKSHOP_NON_ASSIGNABLE_MODULES;
+  const hasNonAssignablePermissions = rawCatalog.some((permission) =>
+    nonAssignableModules.includes(permission.module),
   );
   const catalog = rawCatalog.filter(
-    (permission) => permission.module !== "admin",
+    (permission) => !nonAssignableModules.includes(permission.module),
   );
 
   const term = search.trim().toLowerCase();
@@ -246,10 +256,10 @@ export function WorkshopSystemRolePermissionsDialog({
             </Callout>
           )}
 
-          {hasPlatformPermissions && (
+          {hasNonAssignablePermissions && (
             <Callout variant="info" icon={Info}>
-              Los permisos de plataforma no se pueden asignar a roles del
-              taller.
+              Los permisos de plataforma y de concesionaria no se pueden
+              asignar a roles del taller.
             </Callout>
           )}
 
