@@ -18,10 +18,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TransferDialog } from "@/components/transfer/transfer-dialog";
 
 const mockTransferVehicle = vi.fn();
+const mockPreviewTransferRecipient = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   vehicleApi: {
     transferVehicle: (...args: unknown[]) => mockTransferVehicle(...args),
+    previewTransferRecipient: (...args: unknown[]) =>
+      mockPreviewTransferRecipient(...args),
   },
 }));
 
@@ -48,6 +51,24 @@ vi.mock("next/link", () => ({
 }));
 
 const VEHICLE = { id: "v1", licensePlate: "ABC123" };
+
+/** Preview read-only del backend (nunca incluye el email del destinatario). */
+const PREVIEW = {
+  recipient: {
+    id: "u-ana",
+    firstName: "Ana",
+    lastName: "Gómez",
+    alias: null as string | null,
+  },
+  vehicle: {
+    id: "v1",
+    name: "Honda Civic",
+    licensePlate: "ABC123",
+    manufactureYear: 2020,
+    modelYear: 2021,
+    color: "Rojo",
+  },
+};
 
 const RECIPIENT_LABEL = "Email o alias del nuevo titular";
 
@@ -96,16 +117,26 @@ function renderDialog({
   return { ...utils, invalidateSpy, onOpenChange, onSuccess, queryClient };
 }
 
-async function submitValidForm(recipient = "ana@test.com", notes?: string) {
+async function goToSummary(recipient = "ana@test.com", notes?: string) {
   await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), recipient);
   if (notes !== undefined) {
     await userEvent.type(screen.getByLabelText("Notas (opcional)"), notes);
   }
-  await userEvent.click(screen.getByRole("button", { name: "Enviar solicitud" }));
+  // Alta en dos pasos: formulario → preview del destinatario → resumen.
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  await screen.findByRole("button", { name: "Confirmar transferencia" });
+}
+
+async function submitValidForm(recipient = "ana@test.com", notes?: string) {
+  await goToSummary(recipient, notes);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Confirmar transferencia" }),
+  );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockPreviewTransferRecipient.mockResolvedValue(PREVIEW);
 });
 
 describe("TransferDialog", () => {
@@ -121,19 +152,16 @@ describe("TransferDialog", () => {
 
     mockTransferVehicle.mockResolvedValue({ id: "t1", status: "pending" });
 
-    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "ana@test.com");
-    await userEvent.type(
-      screen.getByLabelText("Notas (opcional)"),
-      "Entrega de llaves",
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
-    );
+    await submitValidForm("ana@test.com", "Entrega de llaves");
 
+    expect(mockPreviewTransferRecipient).toHaveBeenCalledWith("v1", {
+      recipient: { type: "email", value: "ana@test.com" },
+    });
     await waitFor(() => {
       expect(mockTransferVehicle).toHaveBeenCalledWith("v1", {
         recipient: { type: "email", value: "ana@test.com" },
         notes: "Entrega de llaves",
+        confirmation: true,
       });
     });
   });
@@ -157,6 +185,7 @@ describe("TransferDialog", () => {
       expect(mockTransferVehicle).toHaveBeenCalledWith("v2", {
         recipient: { type: "email", value: "ana@test.com" },
         notes: undefined,
+        confirmation: true,
       });
     });
   });
@@ -165,15 +194,16 @@ describe("TransferDialog", () => {
     renderDialog({ vehicle: VEHICLE });
     mockTransferVehicle.mockResolvedValue({ id: "t1", status: "pending" });
 
-    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "@Ana.2026");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
-    );
+    await submitValidForm("@Ana.2026");
 
+    expect(mockPreviewTransferRecipient).toHaveBeenCalledWith("v1", {
+      recipient: { type: "alias", value: "ana.2026" },
+    });
     await waitFor(() => {
       expect(mockTransferVehicle).toHaveBeenCalledWith("v1", {
         recipient: { type: "alias", value: "ana.2026" },
         notes: undefined,
+        confirmation: true,
       });
     });
   });
@@ -182,13 +212,12 @@ describe("TransferDialog", () => {
     renderDialog({ vehicle: VEHICLE });
 
     await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "juan@");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     expect(
       await screen.findByText("Ingresá un email válido."),
     ).toBeInTheDocument();
+    expect(mockPreviewTransferRecipient).not.toHaveBeenCalled();
     expect(mockTransferVehicle).not.toHaveBeenCalled();
   });
 
@@ -196,9 +225,7 @@ describe("TransferDialog", () => {
     renderDialog({ vehicle: VEHICLE });
 
     await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "@ab");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     expect(
       await screen.findByText(
@@ -211,9 +238,7 @@ describe("TransferDialog", () => {
   it("destinatario vacío: error de campo requerido y NO llama a la API", async () => {
     renderDialog({ vehicle: VEHICLE });
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     expect(
       await screen.findByText("Ingresá el email o el @alias del destinatario."),
@@ -227,16 +252,215 @@ describe("TransferDialog", () => {
 
     await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "ana@test.com");
     await userEvent.type(screen.getByLabelText("Notas (opcional)"), "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
+      screen.getByRole("button", { name: "Confirmar transferencia" }),
     );
 
     await waitFor(() => {
       expect(mockTransferVehicle).toHaveBeenCalledWith("v1", {
         recipient: { type: "email", value: "ana@test.com" },
         notes: undefined,
+        confirmation: true,
       });
     });
+  });
+
+  // ── Confirmación en dos pasos: resumen antes del POST ────────────────────
+
+  it("paso de resumen: muestra vehículo y destinatario del preview; NO hace POST hasta confirmar", async () => {
+    renderDialog({ vehicle: VEHICLE });
+
+    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "ana@test.com");
+    await userEvent.type(
+      screen.getByLabelText("Notas (opcional)"),
+      "Entrega de llaves",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(
+      await screen.findByText("Revisá los datos antes de enviar la solicitud."),
+    ).toBeInTheDocument();
+    // Vehículo y destinatario salen del preview, no del input tipeado.
+    expect(screen.getByText("Honda Civic")).toBeInTheDocument();
+    expect(
+      screen.getByText("ABC123 · 2020 · 2021 · Rojo"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Ana Gómez")).toBeInTheDocument();
+    expect(screen.getByText("Entrega de llaves")).toBeInTheDocument();
+    expect(
+      screen.getByText(/cuando acepte la solicitud/i),
+    ).toBeInTheDocument();
+    // El formulario ya no está visible y todavía no se envió nada.
+    expect(screen.queryByLabelText(RECIPIENT_LABEL)).not.toBeInTheDocument();
+    expect(mockPreviewTransferRecipient).toHaveBeenCalledWith("v1", {
+      recipient: { type: "email", value: "ana@test.com" },
+    });
+    expect(mockTransferVehicle).not.toHaveBeenCalled();
+  });
+
+  it("resumen sin notas: muestra 'Sin notas'", async () => {
+    renderDialog({ vehicle: VEHICLE });
+
+    await goToSummary();
+
+    expect(await screen.findByText("Sin notas")).toBeInTheDocument();
+  });
+
+  it("resumen con alias: muestra nombre/apellido y el alias del preview con @", async () => {
+    renderDialog({ vehicle: VEHICLE });
+    mockPreviewTransferRecipient.mockResolvedValue({
+      ...PREVIEW,
+      recipient: { ...PREVIEW.recipient, alias: "ana.2026" },
+    });
+
+    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "@Ana.2026");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByText("Ana Gómez (@ana.2026)")).toBeInTheDocument();
+  });
+
+  it("Volver desde el resumen regresa al formulario con los datos intactos", async () => {
+    renderDialog({ vehicle: VEHICLE });
+
+    await goToSummary();
+    await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+
+    expect(
+      (screen.getByLabelText(RECIPIENT_LABEL) as HTMLInputElement).value,
+    ).toBe("ana@test.com");
+    expect(mockTransferVehicle).not.toHaveBeenCalled();
+  });
+
+  // ── Preview del destinatario (nombre/apellido) antes del resumen ─────────
+
+  it("preview exitoso: muestra nombre y apellido aunque se tipee el email", async () => {
+    renderDialog({ vehicle: VEHICLE });
+
+    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "ana@test.com");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByText("Ana Gómez")).toBeInTheDocument();
+    // El resumen nunca expone el email del destinatario.
+    expect(screen.queryByText("ana@test.com")).not.toBeInTheDocument();
+  });
+
+  it("error del preview: mensaje normalizado, NO envía el POST y vuelve al formulario intacto", async () => {
+    renderDialog({ vehicle: VEHICLE });
+    mockPreviewTransferRecipient.mockRejectedValue({
+      status: 400,
+      errors: { code: "TRANSFER_RECIPIENT_NOT_FOUND" },
+    });
+
+    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "nadie@test.com");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(
+      await screen.findByText(
+        "No se pudo enviar la solicitud. Verificá que el destinatario tenga una cuenta e intentá nuevamente.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockTransferVehicle).not.toHaveBeenCalled();
+    expect(
+      (screen.getByLabelText(RECIPIENT_LABEL) as HTMLInputElement).value,
+    ).toBe("nadie@test.com");
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeInTheDocument();
+  });
+
+  it("403 del preview: mismo mapeo que el alta (ya no sos titular)", async () => {
+    renderDialog({ vehicle: VEHICLE });
+    mockPreviewTransferRecipient.mockRejectedValue({
+      status: 403,
+      message: "You do not own this vehicle",
+    });
+
+    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "ana@test.com");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(
+      await screen.findByText(
+        "Ya no sos el titular de este vehículo. La transferencia no se pudo realizar.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockTransferVehicle).not.toHaveBeenCalled();
+  });
+
+  it("loading del preview: 'Continuar' se deshabilita mientras verifica", async () => {
+    renderDialog({ vehicle: VEHICLE });
+    let resolvePreview!: (value: unknown) => void;
+    mockPreviewTransferRecipient.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePreview = resolve;
+        }),
+    );
+
+    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "ana@test.com");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    await waitFor(() => {
+      expect(
+        (
+          screen.getByRole("button", {
+            name: /verificando/i,
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+    });
+    // Sin cambio de modo mientras hay un preview en vuelo (evita resumen stale).
+    expect(screen.getByRole("button", { name: "QR" })).toBeDisabled();
+
+    resolvePreview(PREVIEW);
+    expect(
+      await screen.findByRole("button", { name: "Confirmar transferencia" }),
+    ).toBeInTheDocument();
+  });
+
+  it("confirmation: true se envía recién al confirmar el resumen", async () => {
+    renderDialog({ vehicle: VEHICLE });
+    mockTransferVehicle.mockResolvedValue({ id: "t1", status: "pending" });
+
+    await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "ana@test.com");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await screen.findByRole("button", { name: "Confirmar transferencia" });
+
+    expect(mockPreviewTransferRecipient).toHaveBeenCalledTimes(1);
+    expect(mockTransferVehicle).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirmar transferencia" }),
+    );
+
+    await waitFor(() => {
+      expect(mockTransferVehicle).toHaveBeenCalledWith("v1", {
+        recipient: { type: "email", value: "ana@test.com" },
+        notes: undefined,
+        confirmation: true,
+      });
+    });
+  });
+
+  it("error del POST: vuelve al formulario con los datos intactos y el mensaje normalizado", async () => {
+    renderDialog({ vehicle: VEHICLE });
+    mockTransferVehicle.mockRejectedValue({
+      status: 400,
+      message: "Cannot transfer vehicle to yourself",
+    });
+
+    await submitValidForm();
+
+    expect(
+      await screen.findByText(
+        "No podés transferir el vehículo a vos mismo. Ingresá el email o alias de otra persona.",
+      ),
+    ).toBeInTheDocument();
+    // De vuelta en el formulario editable, con los datos intactos.
+    expect(
+      (screen.getByLabelText(RECIPIENT_LABEL) as HTMLInputElement).value,
+    ).toBe("ana@test.com");
+    expect(
+      screen.getByRole("button", { name: "Continuar" }),
+    ).toBeInTheDocument();
   });
 
   it("400 self: mensaje normalizado sin exponer el texto del backend", async () => {
@@ -260,15 +484,14 @@ describe("TransferDialog", () => {
     renderDialog({ vehicle: VEHICLE });
 
     await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "YO@autentia.com");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     expect(
       await screen.findByText(
         "No podés transferir el vehículo a vos mismo. Ingresá el email o alias de otra persona.",
       ),
     ).toBeInTheDocument();
+    expect(mockPreviewTransferRecipient).not.toHaveBeenCalled();
     expect(mockTransferVehicle).not.toHaveBeenCalled();
     // El diálogo permanece abierto con los datos intactos.
     expect(
@@ -280,15 +503,14 @@ describe("TransferDialog", () => {
     renderDialog({ vehicle: VEHICLE });
 
     await userEvent.type(screen.getByLabelText(RECIPIENT_LABEL), "@YOALIAS");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Enviar solicitud" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     expect(
       await screen.findByText(
         "No podés transferir el vehículo a vos mismo. Ingresá el email o alias de otra persona.",
       ),
     ).toBeInTheDocument();
+    expect(mockPreviewTransferRecipient).not.toHaveBeenCalled();
     expect(mockTransferVehicle).not.toHaveBeenCalled();
   });
 
@@ -361,7 +583,7 @@ describe("TransferDialog", () => {
       screen.queryByLabelText(RECIPIENT_LABEL),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Enviar solicitud" }),
+      screen.queryByRole("button", { name: "Continuar" }),
     ).not.toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
   });

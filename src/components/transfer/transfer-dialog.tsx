@@ -6,7 +6,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { Car, Loader2, Mail, QrCode, Send, Store } from "lucide-react";
+import { Car, Loader2, Mail, QrCode, Send, ShieldCheck, Store } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import {
@@ -34,7 +34,7 @@ import {
   TransferRecipientError,
   TRANSFER_RECIPIENT_EMPTY_MESSAGE,
 } from "@/lib/transfer-recipient";
-import type { TransferRecipient, Vehicle } from "@/types/vehicle";
+import type { TransferPreview, TransferRecipient, Vehicle } from "@/types/vehicle";
 import { cn } from "@/lib/utils";
 
 // El panel QR (qrcode.react + countdown) se descarga recién al abrir el modo
@@ -70,6 +70,11 @@ const QrTransferPanel = dynamic(
 // (`parseTransferRecipient`). Sin autocomplete/búsqueda de usuarios
 // (anti-enumeración SR#12, fuera de alcance). El toggle email ↔ QR vive
 // fuera del condicional, por lo que ambos modos son siempre alcanzables.
+//
+// Confirmación en dos pasos (UX + contrato backend): el formulario valida y
+// pasa a un RESUMEN (vehículo, destinatario, notas y consecuencia) y recién
+// al confirmarlo se hace el POST con `confirmation: true` (el DTO del backend
+// lo exige con @Equals(true); mismo contrato que la aceptación por QR).
 //
 // Errores: nunca se muestra el mensaje crudo del backend (anti-enumeración /
 // PII). Casos §5.3:
@@ -182,6 +187,27 @@ function TransferDialogForm({
   const { user } = useAuth();
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [mode, setMode] = useState<"email" | "qr" | "consignment">("email");
+  // Paso del alta por email/alias: formulario → resumen → POST confirmado.
+  // El POST solo se dispara desde el resumen (con `confirmation: true`).
+  const [step, setStep] = useState<"form" | "summary">("form");
+  const [summary, setSummary] = useState<{
+    values: TransferFormValues;
+    recipient: TransferRecipient;
+    /** Resumen read-only del backend: destinatario y vehículo a mostrar. */
+    preview: TransferPreview;
+  } | null>(null);
+
+  /**
+   * Cambiar de modo descarta un resumen pendiente (y su error): el resumen
+   * pertenece al intento por email/alias, no al modo QR/consignación.
+   */
+  const changeMode = (next: "email" | "qr" | "consignment") => {
+    if (next === mode) return;
+    setMode(next);
+    setStep("form");
+    setSummary(null);
+    setSubmitError(null);
+  };
 
   const {
     register,
@@ -250,9 +276,10 @@ function TransferDialogForm({
     <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-1">
       <button
         type="button"
-        onClick={() => setMode("email")}
+        disabled={isSubmitting}
+        onClick={() => changeMode("email")}
         className={cn(
-          "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+          "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50",
           mode === "email"
             ? "bg-background text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground",
@@ -264,9 +291,10 @@ function TransferDialogForm({
       </button>
       <button
         type="button"
-        onClick={() => setMode("qr")}
+        disabled={isSubmitting}
+        onClick={() => changeMode("qr")}
         className={cn(
-          "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+          "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50",
           mode === "qr"
             ? "bg-background text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground",
@@ -281,9 +309,10 @@ function TransferDialogForm({
           lo escanea y la concesionaria pasa a ser titular intermedia. */}
       <button
         type="button"
-        onClick={() => setMode("consignment")}
+        disabled={isSubmitting}
+        onClick={() => changeMode("consignment")}
         className={cn(
-          "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+          "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50",
           mode === "consignment"
             ? "bg-background text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground",
@@ -309,64 +338,132 @@ function TransferDialogForm({
     ? createTransferErrorMessage(submitError)
     : null;
 
-  const onSubmit = handleSubmit(async (values) => {
-    setSubmitError(null);
+  // Labels del resumen (paso de confirmación antes del POST). Vehículo y
+  // destinatario salen del preview del backend: el email/alias tipeado no
+  // alcanza para que el usuario confirme a QUIÉN le está transfiriendo.
+  const summaryVehicle = summary?.preview.vehicle;
+  const summaryVehicleLabel = summaryVehicle?.name ?? "";
+  const summaryVehicleMeta = summaryVehicle
+    ? [
+        summaryVehicle.licensePlate,
+        [summaryVehicle.manufactureYear, summaryVehicle.modelYear]
+          .filter((year): year is number => typeof year === "number")
+          .join(" · "),
+        summaryVehicle.color,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const summaryRecipient = summary?.preview.recipient;
+  const summaryRecipientName = summaryRecipient
+    ? [summaryRecipient.firstName, summaryRecipient.lastName]
+        .filter(Boolean)
+        .join(" ")
+    : "";
+  const summaryRecipientLabel = summaryRecipient?.alias
+    ? `${summaryRecipientName} (@${summaryRecipient.alias})`
+    : summaryRecipientName;
+  const summaryNotes = summary?.values.notes?.trim() ?? "";
 
-    // El schema ya validó el formato; se parsea de nuevo de forma defensiva
-    // para obtener el `TransferRecipient` normalizado (alias sin "@").
-    let recipient: TransferRecipient;
-    try {
-      recipient = parseTransferRecipient(values.recipient);
-    } catch (error) {
-      setSubmitError({
-        status: 400,
-        message:
-          error instanceof TransferRecipientError
-            ? error.message
-            : "Invalid recipient",
-      });
-      return;
-    }
+  const onSubmit = handleSubmit(
+    async (values) => {
+      setSubmitError(null);
 
-    // Ajuste 3a UX (ampliado Fase 4): destinatario propio detectado
-    // client-side (email o alias) sin round-trip. El backend también
-    // responde 400 self; el mapper cubre ambos.
-    const ownEmail = user?.email?.trim().toLowerCase();
-    const ownAlias = user?.alias?.trim().toLowerCase();
-    const isSelf =
-      recipient.type === "email"
-        ? Boolean(ownEmail && recipient.value.trim().toLowerCase() === ownEmail)
-        : Boolean(ownAlias && recipient.value.toLowerCase() === ownAlias);
+      // Paso 1 (formulario): validar recipient + self-check y pasar al
+      // resumen. NO se envía nada todavía.
+      if (step === "form") {
+        // El schema ya validó el formato; se parsea de nuevo de forma
+        // defensiva para obtener el `TransferRecipient` normalizado
+        // (alias sin "@").
+        let recipient: TransferRecipient;
+        try {
+          recipient = parseTransferRecipient(values.recipient);
+        } catch (error) {
+          setSubmitError({
+            status: 400,
+            message:
+              error instanceof TransferRecipientError
+                ? error.message
+                : "Invalid recipient",
+          });
+          return;
+        }
 
-    if (isSelf) {
-      setSubmitError({
-        status: 400,
-        message: "Cannot transfer vehicle to yourself",
-      });
-      return;
-    }
+        // Ajuste 3a UX (ampliado Fase 4): destinatario propio detectado
+        // client-side (email o alias) sin round-trip. El backend también
+        // responde 400 self; el mapper cubre ambos.
+        const ownEmail = user?.email?.trim().toLowerCase();
+        const ownAlias = user?.alias?.trim().toLowerCase();
+        const isSelf =
+          recipient.type === "email"
+            ? Boolean(
+                ownEmail && recipient.value.trim().toLowerCase() === ownEmail,
+              )
+            : Boolean(ownAlias && recipient.value.toLowerCase() === ownAlias);
 
-    try {
-      await vehicleApi.transferVehicle(values.vehicleId, {
-        recipient,
-        notes: values.notes?.trim() ? values.notes.trim() : undefined,
-      });
-      // Refresca listas del panel + timeline del detalle (la nueva
-      // transferencia pendiente aparece en el historial del vehículo).
-      queryClient.invalidateQueries({ queryKey: transferKeys.all });
-      queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
-      onSuccess?.();
-      onOpenChange(false);
-    } catch (error) {
-      setSubmitError(error);
-      // Ajuste 3c UX: ya no sos owner (raza) → invalidar para que el CTA y
-      // la lista de vehículos propios se resincronicen.
-      if (transferErrorStatus(error) === 403) {
-        queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
-        invalidateVehicleViews(queryClient);
+        if (isSelf) {
+          setSubmitError({
+            status: 400,
+            message: "Cannot transfer vehicle to yourself",
+          });
+          return;
+        }
+
+        // Preview read-only del backend: resuelve el destinatario real
+        // (nombre/apellido/alias, nunca email) y el vehículo para el resumen.
+        // El paso de resumen solo se muestra si el preview responde OK.
+        try {
+          const preview = await vehicleApi.previewTransferRecipient(
+            values.vehicleId,
+            { recipient },
+          );
+          setSummary({ values, recipient, preview });
+          setStep("summary");
+        } catch (error) {
+          setSubmitError(error);
+          // Mismo ajuste 3c que el alta: 403 = ya no sos owner → resincronizar
+          // el CTA y la lista de vehículos propios.
+          if (transferErrorStatus(error) === 403) {
+            queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
+            invalidateVehicleViews(queryClient);
+          }
+        }
+        return;
       }
-    }
-  });
+
+      // Paso 2 (resumen): recién acá se envía el POST. `confirmation: true`
+      // es obligatorio en el contrato del backend (@Equals(true)): expresa
+      // que el emisor revisó el resumen y confirmó la transferencia.
+      if (!summary) return;
+
+      try {
+        await vehicleApi.transferVehicle(summary.values.vehicleId, {
+          recipient: summary.recipient,
+          notes: summaryNotes ? summaryNotes : undefined,
+          confirmation: true,
+        });
+        // Refresca listas del panel + timeline del detalle (la nueva
+        // transferencia pendiente aparece en el historial del vehículo).
+        queryClient.invalidateQueries({ queryKey: transferKeys.all });
+        queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
+        onSuccess?.();
+        onOpenChange(false);
+      } catch (error) {
+        setSubmitError(error);
+        // Se vuelve al formulario con los datos intactos para que el usuario
+        // lea el error normalizado y corrija antes de reintentar.
+        setStep("form");
+        // Ajuste 3c UX: ya no sos owner (raza) → invalidar para que el CTA y
+        // la lista de vehículos propios se resincronicen.
+        if (transferErrorStatus(error) === 403) {
+          queryClient.invalidateQueries({ queryKey: vehicleKeys.detailAll() });
+          invalidateVehicleViews(queryClient);
+        }
+      }
+    },
+    // Resumen inválido (edge): se vuelve al formulario editable.
+    () => setStep("form"),
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -406,48 +503,92 @@ function TransferDialogForm({
         </div>
       ) : (
         <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="transfer-recipient">
-              Email o alias del nuevo titular
-            </Label>
-            <Input
-              id="transfer-recipient"
-              type="text"
-              autoComplete="off"
-              placeholder="titular@ejemplo.com o @alias"
-              aria-invalid={Boolean(errors.recipient)}
-              aria-describedby="transfer-recipient-helper"
-              {...register("recipient")}
-            />
-            {/* Ajuste 8 UX (§6.1): helper pre-submit validado por UX. */}
-            <p
-              id="transfer-recipient-helper"
-              className="text-xs text-muted-foreground"
-            >
-              El destinatario debe tener una cuenta en Autentia. Podés
-              identificarlo por su email o por su alias (por ej. @juan).
-            </p>
-            {errors.recipient && (
-              <p className="text-xs text-destructive" role="alert">
-                {errors.recipient.message}
-              </p>
-            )}
-          </div>
+          {step === "form" ? (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="transfer-recipient">
+                  Email o alias del nuevo titular
+                </Label>
+                <Input
+                  id="transfer-recipient"
+                  type="text"
+                  autoComplete="off"
+                  placeholder="titular@ejemplo.com o @alias"
+                  aria-invalid={Boolean(errors.recipient)}
+                  aria-describedby="transfer-recipient-helper"
+                  {...register("recipient")}
+                />
+                {/* Ajuste 8 UX (§6.1): helper pre-submit validado por UX. */}
+                <p
+                  id="transfer-recipient-helper"
+                  className="text-xs text-muted-foreground"
+                >
+                  El destinatario debe tener una cuenta en Autentia. Podés
+                  identificarlo por su email o por su alias (por ej. @juan).
+                </p>
+                {errors.recipient && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {errors.recipient.message}
+                  </p>
+                )}
+              </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="transfer-notes">Notas (opcional)</Label>
-            <Textarea
-              id="transfer-notes"
-              placeholder="Detalle de la entrega, kilometraje, etc."
-              aria-invalid={Boolean(errors.notes)}
-              {...register("notes")}
-            />
-            {errors.notes && (
-              <p className="text-xs text-destructive" role="alert">
-                {errors.notes.message}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="transfer-notes">Notas (opcional)</Label>
+                <Textarea
+                  id="transfer-notes"
+                  placeholder="Detalle de la entrega, kilometraje, etc."
+                  aria-invalid={Boolean(errors.notes)}
+                  {...register("notes")}
+                />
+                {errors.notes && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {errors.notes.message}
+                  </p>
+                )}
+              </div>
+            </>
+          ) : (
+            // Paso de resumen: el usuario revisa qué va a enviar y cuál es la
+            // consecuencia antes de confirmar. El POST se dispara solo desde
+            // acá (con `confirmation: true`).
+            <div className="flex flex-col gap-3">
+              <p className="text-sm text-muted-foreground">
+                Revisá los datos antes de enviar la solicitud.
               </p>
-            )}
-          </div>
+              <dl className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="shrink-0 text-muted-foreground">Vehículo</dt>
+                  <dd className="min-w-0 break-words text-right font-medium">
+                    <span className="block">{summaryVehicleLabel}</span>
+                    {summaryVehicleMeta && (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        {summaryVehicleMeta}
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="shrink-0 text-muted-foreground">
+                    Destinatario
+                  </dt>
+                  <dd className="min-w-0 break-words text-right font-medium">
+                    {summaryRecipientLabel}
+                  </dd>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="shrink-0 text-muted-foreground">Notas</dt>
+                  <dd className="min-w-0 whitespace-pre-line break-words text-right">
+                    {summaryNotes || "Sin notas"}
+                  </dd>
+                </div>
+              </dl>
+              <Callout variant="info" icon={ShieldCheck}>
+                La titularidad del vehículo pasa al destinatario cuando acepte
+                la solicitud. Hasta entonces, el vehículo sigue siendo tuyo.
+              </Callout>
+            </div>
+          )}
 
           {pendingMessage ? (
             <Callout variant="warning" role="alert">
@@ -467,19 +608,40 @@ function TransferDialogForm({
           ) : null}
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              )}
-              {isSubmitting ? "Enviando..." : "Enviar solicitud"}
-            </Button>
+            {step === "form" ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onOpenChange(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" disabled={isSubmitting}>
+                  {isSubmitting && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  {isSubmitting ? "Verificando..." : "Continuar"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setStep("form")}
+                  disabled={isSubmitting}
+                >
+                  Volver
+                </Button>
+                <Button type="submit" disabled={isSubmitting}>
+                  {isSubmitting && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  {isSubmitting ? "Enviando..." : "Confirmar transferencia"}
+                </Button>
+              </>
+            )}
           </div>
         </form>
       )}

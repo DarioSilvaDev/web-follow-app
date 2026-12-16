@@ -23,8 +23,6 @@ import { DocumentsSection } from "@/components/vehicle/documents-section";
 import { HistorySection } from "@/components/vehicle/history-section";
 import { VehicleDetailSkeleton } from "@/components/vehicle/vehicle-detail-skeleton";
 import { TransferDialog } from "@/components/transfer/transfer-dialog";
-import { Can } from "@/components/auth/can";
-import { PERMISSIONS } from "@/constants/permissions";
 
 // ---------------------------------------------------------------------------
 // Page — /vehicles/[id]
@@ -229,33 +227,34 @@ export default function VehicleDetailPage() {
               />
             </Link>
             {/* Fase 1 / D-078: CTA de transferencia — owner + contexto PERSONAL
-                (un taller activo devolvería 403 en el flujo de propietario). */}
-            <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
-              <button
-                type="button"
-                onClick={() => setTransferOpen(true)}
-                className="group flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                (un taller activo devolvería 403 en el flujo de propietario).
+                El gate es TITULARIDAD, no el permiso `vehicle.transfer`: el
+                backend autoriza POST /vehicles/:id/transfer por ownership
+                activa del handler (el permiso solo lo tiene super_admin). */}
+            <button
+              type="button"
+              onClick={() => setTransferOpen(true)}
+              className="group flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            >
+              <span
+                aria-hidden="true"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
               >
-                <span
-                  aria-hidden="true"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
-                >
-                  <ArrowRightLeft className="h-5 w-5 text-primary" />
+                <ArrowRightLeft className="h-5 w-5 text-primary" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-foreground">
+                  Transferir vehículo
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold text-foreground">
-                    Transferir vehículo
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    Cambiar titularidad
-                  </span>
+                <span className="block text-xs text-muted-foreground">
+                  Cambiar titularidad
                 </span>
-                <ArrowRight
-                  aria-hidden="true"
-                  className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 motion-reduce:translate-x-0"
-                />
-              </button>
-            </Can>
+              </span>
+              <ArrowRight
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 motion-reduce:translate-x-0"
+              />
+            </button>
             <TransferDialog
               open={transferOpen}
               onOpenChange={setTransferOpen}

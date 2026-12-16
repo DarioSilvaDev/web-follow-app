@@ -54,12 +54,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { AdminTablePagination } from "@/components/admin/admin-table-pagination";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TransferDialog } from "@/components/transfer/transfer-dialog";
-import { Can } from "@/components/auth/can";
 import { useAuth } from "@/hooks/use-auth";
 import { vehicleApi } from "@/lib/api";
 import { invalidateVehicleViews, transferKeys, vehicleKeys } from "@/lib/query-keys";
 import { isVehicleOwner } from "@/lib/vehicle-ownership";
-import { PERMISSIONS } from "@/constants/permissions";
 import {
   resolveTransferErrorMessage,
   type TransferAction,
@@ -568,12 +566,16 @@ export default function TransferenciasPage() {
             <ScanLine className="h-3.5 w-3.5" />
             Escanear QR
           </Link>
-          <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
-            <Button onClick={() => setTransferOpen(true)}>
-              <Send className="h-3.5 w-3.5" />
-              Transferir vehículo
-            </Button>
-          </Can>
+          {/* Gate por TITULARIDAD, no por permiso: el backend autoriza
+              POST /vehicles/:id/transfer por ownership activa del handler
+              (`vehicle.transfer` solo lo tiene super_admin). Siempre visible:
+              el diálogo ya resuelve el caso sin vehículos propios con su empty
+              state guiado (Ajuste 4 UX §6.7) y así no parpadea mientras carga
+              la lista de vehículos. */}
+          <Button onClick={() => setTransferOpen(true)}>
+            <Send className="h-3.5 w-3.5" />
+            Transferir vehículo
+          </Button>
         </div>
       </div>
 
@@ -632,15 +634,13 @@ export default function TransferenciasPage() {
               emptyTitle="Sin transferencias enviadas"
               emptyDescription="Cuando transfieras un vehículo, vas a poder seguir el estado desde acá."
               emptyAction={
-                <Can perform={PERMISSIONS.vehicleTransfer} fallback={null}>
-                  <Button
-                    variant="outline"
-                    onClick={() => setTransferOpen(true)}
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Transferir vehículo
-                  </Button>
-                </Can>
+                <Button
+                  variant="outline"
+                  onClick={() => setTransferOpen(true)}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Transferir vehículo
+                </Button>
               }
               busyId={actionMutation.isPending ? confirming?.transfer.id : null}
               itemError={itemError}

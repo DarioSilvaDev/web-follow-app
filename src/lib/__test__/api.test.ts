@@ -1307,7 +1307,7 @@ describe("API client — vehicleApi", () => {
 
   // ── Fase 4: transferencia por email o alias ──────────────────────────────
 
-  it("transferVehicle POSTs el contrato congelado { recipient, notes } (email)", async () => {
+  it("transferVehicle POSTs el contrato congelado { recipient, notes, confirmation } (email)", async () => {
     let requestBody: unknown;
     fetchSpy.mockImplementation(async (input, init) => {
       const { url, method } = extractFetchInfo(input, init);
@@ -1328,6 +1328,7 @@ describe("API client — vehicleApi", () => {
     const result = await vehicleApi.transferVehicle("v1", {
       recipient: { type: "email", value: "ana@test.com" },
       notes: "Entrega",
+      confirmation: true,
     });
 
     expect(result.status).toBe("pending");
@@ -1339,10 +1340,11 @@ describe("API client — vehicleApi", () => {
     expect(requestBody).toEqual({
       recipient: { type: "email", value: "ana@test.com" },
       notes: "Entrega",
+      confirmation: true,
     });
   });
 
-  it("transferVehicle envía recipient alias sin '@' y omite notes vacío", async () => {
+  it("transferVehicle envía recipient alias sin '@', omite notes vacío y exige confirmation", async () => {
     let requestBody: unknown;
     fetchSpy.mockImplementation(async (input, init) => {
       const { url, method } = extractFetchInfo(input, init);
@@ -1362,13 +1364,66 @@ describe("API client — vehicleApi", () => {
     const { vehicleApi } = await import("@/lib/api");
     await vehicleApi.transferVehicle("v2", {
       recipient: { type: "alias", value: "juan" },
+      confirmation: true,
     });
 
     expect(requestBody).toEqual({
       recipient: { type: "alias", value: "juan" },
+      confirmation: true,
     });
     const calls = capturedRequests.filter((r) =>
       r.url.includes("vehicles/v2/transfer"),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe("POST");
+  });
+
+  it("previewTransferRecipient POSTs { recipient } a /transfer/preview y devuelve el resumen", async () => {
+    let requestBody: unknown;
+    fetchSpy.mockImplementation(async (input, init) => {
+      const { url, method } = extractFetchInfo(input, init);
+      capturedRequests.push({ url, method });
+      if (input instanceof Request) {
+        requestBody = JSON.parse(await input.clone().text());
+      } else if (init?.body) {
+        requestBody = JSON.parse(String(init.body));
+      }
+      return makeResponse(200, {
+        recipient: {
+          id: "u-maria",
+          firstName: "María",
+          lastName: "Pérez",
+          alias: "maria-p",
+        },
+        vehicle: {
+          id: "v1",
+          name: "Honda Civic",
+          licensePlate: "AB029JW",
+          manufactureYear: 2017,
+          modelYear: 2018,
+          color: "Rojo",
+        },
+      });
+    });
+
+    const { vehicleApi } = await import("@/lib/api");
+    const result = await vehicleApi.previewTransferRecipient("v1", {
+      recipient: { type: "alias", value: "maria-p" },
+    });
+
+    expect(result.recipient).toEqual({
+      id: "u-maria",
+      firstName: "María",
+      lastName: "Pérez",
+      alias: "maria-p",
+    });
+    expect(result.vehicle.licensePlate).toBe("AB029JW");
+    // No viaja `confirmation`: el preview no crea nada.
+    expect(requestBody).toEqual({
+      recipient: { type: "alias", value: "maria-p" },
+    });
+    const calls = capturedRequests.filter((r) =>
+      r.url.includes("vehicles/v1/transfer/preview"),
     );
     expect(calls).toHaveLength(1);
     expect(calls[0].method).toBe("POST");

@@ -38,6 +38,16 @@ import type {
 
 const PRIORITY_OPTIONS = [100, 80, 50, 30] as const;
 
+/**
+ * Módulos que nunca se asignan a roles de taller. Espejo del backend
+ * (`WORKSHOP_NON_ASSIGNABLE_PERMISSION_MODULES`: plataforma `admin` +
+ * concesionaria `dealership`).
+ */
+const WORKSHOP_NON_ASSIGNABLE_MODULES: readonly string[] = [
+  "admin",
+  "dealership",
+];
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -59,7 +69,7 @@ function assignedCodes(role?: WorkshopRole | null): string[] {
 function groupByModule(permissions: WorkshopAssignablePermission[]) {
   const map = new Map<string, WorkshopAssignablePermission[]>();
   for (const p of permissions) {
-    if (p.module === "admin") continue;
+    if (WORKSHOP_NON_ASSIGNABLE_MODULES.includes(p.module)) continue;
     const group = map.get(p.module) ?? [];
     group.push(p);
     map.set(p.module, group);
@@ -99,7 +109,9 @@ export function WorkshopRoleFormDialog({
   });
 
   const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
-  const catalog = (permissionsQuery.data ?? []).filter((p) => p.module !== "admin");
+  const catalog = (permissionsQuery.data ?? []).filter(
+    (p) => !WORKSHOP_NON_ASSIGNABLE_MODULES.includes(p.module),
+  );
   const term = search.trim().toLowerCase();
   const filtered = term
     ? catalog.filter(

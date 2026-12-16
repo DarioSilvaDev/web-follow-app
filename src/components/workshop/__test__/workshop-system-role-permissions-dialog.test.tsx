@@ -88,6 +88,14 @@ const catalog: WorkshopAssignablePermission[] = [
     code: "admin.users.list",
     description: "Listar usuarios de plataforma",
   },
+  {
+    id: "p-dealership",
+    module: "dealership",
+    resource: "vehicle",
+    action: "sell",
+    code: "dealership.vehicle.sell",
+    description: "Vender vehículo consignado",
+  },
 ];
 
 interface RenderOptions {
@@ -148,17 +156,23 @@ describe("WorkshopSystemRolePermissionsDialog", () => {
     expect(screen.queryByDisplayValue("100")).not.toBeInTheDocument();
   });
 
-  it("filtra defensivamente el módulo admin y avisa que no es asignable", async () => {
+  it("filtra defensivamente los módulos admin y dealership y avisa que no son asignables", async () => {
     renderDialog();
 
     expect(
       await screen.findByText(
-        "Los permisos de plataforma no se pueden asignar a roles del taller.",
+        "Los permisos de plataforma y de concesionaria no se pueden asignar a roles del taller.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("admin.users.list")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("region", { name: "Módulo admin" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("dealership.vehicle.sell"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Módulo dealership" }),
     ).not.toBeInTheDocument();
   });
 
