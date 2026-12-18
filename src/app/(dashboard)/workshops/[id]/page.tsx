@@ -497,14 +497,7 @@ function WorkshopDetailContent() {
               </Card>
             </TabsContent>
             <TabsContent value="sucursales" className="pt-3">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Sucursales</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <WorkshopBranchesSection workshop={workshop} />
-                </CardContent>
-              </Card>
+              <WorkshopBranchesSection workshop={workshop} />
             </TabsContent>
             <TabsContent value="especialidades" className="pt-3">
               <Card>
@@ -524,19 +517,10 @@ function WorkshopDetailContent() {
             </TabsContent>
             {isWorkshopAdmin && (
               <TabsContent value="roles" className="pt-3">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">
-                      Roles y permisos
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <WorkshopRolesSection
-                      workshopId={workshop.id}
-                      isWorkshopAdmin={isWorkshopAdmin}
-                    />
-                  </CardContent>
-                </Card>
+                <WorkshopRolesSection
+                  workshopId={workshop.id}
+                  isWorkshopAdmin={isWorkshopAdmin}
+                />
               </TabsContent>
             )}
           </Tabs>
