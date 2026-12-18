@@ -9,7 +9,7 @@
  * - 409 de recuperación: copy mapeado y el diálogo NO se cierra.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkshopSystemRolePermissionsDialog } from "@/components/workshop/workshop-system-role-permissions-dialog";
@@ -98,6 +98,25 @@ const catalog: WorkshopAssignablePermission[] = [
   },
 ];
 
+const appointmentCatalog: WorkshopAssignablePermission[] = [
+  {
+    id: "ap-1",
+    module: "appointment",
+    resource: "appointment",
+    action: "list",
+    code: "appointment.list",
+    description: "Listar turnos",
+  },
+  {
+    id: "ap-2",
+    module: "appointment",
+    resource: "appointment",
+    action: "read",
+    code: "appointment.read",
+    description: "Ver detalle de turnos",
+  },
+];
+
 interface RenderOptions {
   role?: WorkshopRole;
   onOpenChange?: (open: boolean) => void;
@@ -179,23 +198,33 @@ describe("WorkshopSystemRolePermissionsDialog", () => {
   it("en el owner los permisos de recuperación están bloqueados y no son removibles", async () => {
     renderDialog();
 
-    const recoveryList = await screen.findByRole("list", {
-      name: "Permisos de recuperación bloqueados",
-    });
-    expect(within(recoveryList).getAllByRole("listitem")).toHaveLength(
-      OWNER_RECOVERY.length,
+    // El mensaje está siempre disponible para lectores de pantalla.
+    expect(document.getElementById("owner-recovery-help")).toHaveTextContent(
+      "No se pueden quitar",
     );
+
+    // Los grupos arrancan colapsados: se expanden los dos módulos del set.
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Miembros/ }));
+    await user.click(screen.getByRole("button", { name: /Taller/ }));
     for (const code of OWNER_RECOVERY) {
-      expect(within(recoveryList).getByText(code)).toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: `Quitar permiso ${code}` }),
-      ).not.toBeInTheDocument();
       expect(
         await screen.findByRole("checkbox", {
           name: new RegExp(code.replace(/\./g, "\\.")),
         }),
       ).toBeDisabled();
     }
+
+    // El candado explica el bloqueo: click (mobile) además del hover (CSS).
+    const lockButtons = screen.getAllByRole("button", {
+      name: "¿Por qué está bloqueado este permiso?",
+    });
+    expect(lockButtons).toHaveLength(OWNER_RECOVERY.length);
+    const tooltip = screen.getAllByRole("tooltip")[0];
+    expect(tooltip).toHaveClass("opacity-0");
+    await user.click(lockButtons[0]);
+    expect(tooltip).toHaveClass("opacity-100");
+    expect(lockButtons[0]).toHaveAttribute("aria-expanded", "true");
   });
 
   it("al guardar envía SOLO permissionCodes con la selección completa", async () => {
@@ -203,15 +232,14 @@ describe("WorkshopSystemRolePermissionsDialog", () => {
     const user = userEvent.setup();
     const { onOpenChange, onSaved } = renderDialog();
 
+    await user.click(await screen.findByRole("button", { name: /Atenciones/ }));
     await user.click(
       await screen.findByRole("checkbox", { name: /care-episode\.create/ }),
     );
-    // El chip nuevo sí es removible (no es de recuperación).
+    // El permiso nuevo quedó seleccionado (no es de recuperación).
     expect(
-      screen.getByRole("button", {
-        name: "Quitar permiso care-episode.create",
-      }),
-    ).toBeInTheDocument();
+      screen.getByRole("checkbox", { name: /care-episode\.create/ }),
+    ).toBeChecked();
 
     await user.click(screen.getByRole("button", { name: "Guardar permisos" }));
 
@@ -247,6 +275,7 @@ describe("WorkshopSystemRolePermissionsDialog", () => {
     const user = userEvent.setup();
     const { onOpenChange } = renderDialog();
 
+    await user.click(await screen.findByRole("button", { name: /Atenciones/ }));
     await user.click(
       await screen.findByRole("checkbox", { name: /care-episode\.create/ }),
     );
@@ -265,5 +294,59 @@ describe("WorkshopSystemRolePermissionsDialog", () => {
     expect(
       screen.getByRole("button", { name: "Guardar permisos" }),
     ).toBeInTheDocument();
+  });
+
+  it("los módulos arrancan colapsados y se expanden desde la cabecera", async () => {
+    mockListAssignablePermissions.mockResolvedValue(appointmentCatalog);
+    const user = userEvent.setup();
+    renderDialog();
+
+    const header = await screen.findByRole("button", { name: /Turnos/ });
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("checkbox", { name: /appointment\.list/ }),
+    ).not.toBeInTheDocument();
+
+    await user.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("checkbox", { name: /appointment\.list/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("muestra la descripción en español como título y el código como dato secundario", async () => {
+    mockListAssignablePermissions.mockResolvedValue(appointmentCatalog);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(await screen.findByRole("button", { name: /Turnos/ }));
+
+    const title = screen.getByText("Ver detalle de turnos");
+    expect(title).toHaveClass("font-medium");
+    expect(screen.getByText("appointment.read")).toHaveClass("font-mono");
+  });
+
+  it("selecciona y deselecciona todos los permisos de un módulo", async () => {
+    mockListAssignablePermissions.mockResolvedValue(appointmentCatalog);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(await screen.findByRole("button", { name: /Turnos/ }));
+    const selectAll = screen.getByRole("checkbox", {
+      name: "Seleccionar todos los permisos de Turnos",
+    });
+    await user.click(selectAll);
+
+    expect(
+      screen.getByRole("checkbox", { name: /appointment\.list/ }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: /appointment\.read/ }),
+    ).toBeChecked();
+
+    await user.click(selectAll);
+    expect(
+      screen.getByRole("checkbox", { name: /appointment\.list/ }),
+    ).not.toBeChecked();
   });
 });

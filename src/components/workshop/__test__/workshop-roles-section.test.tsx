@@ -4,8 +4,8 @@
  * Cubre:
  * - Estados: carga (skeleton role="status"), vacío, error mapeado (sin texto
  *   crudo del backend) y reintento.
- * - Datos: nombre, code, badge "Sistema" solo para `isSystem`, prioridad y
- *   cantidad de permisos (singular/plural).
+ * - Datos: nombre, badge "Sistema" solo para `isSystem` (sin slug técnico),
+ *   prioridad y cantidad de permisos (singular/plural).
  * - Orden `priority desc` aunque la API responda desordenada.
  * - Fase 2: "Editar permisos" solo en roles del sistema Y con
  *   `workshop.roles.update`; flujo de guardado con banner de éxito,
@@ -187,7 +187,8 @@ describe("WorkshopRolesSection", () => {
     ]);
 
     const ownerRow = screen.getByLabelText("Rol: Owner");
-    expect(within(ownerRow).getByText("owner")).toBeInTheDocument();
+    // El slug técnico no se muestra: el nombre legible alcanza.
+    expect(within(ownerRow).queryByText("owner")).not.toBeInTheDocument();
     expect(within(ownerRow).getByText("Sistema")).toBeInTheDocument();
     expect(within(ownerRow).getByText(/Prioridad: 100/)).toBeInTheDocument();
     expect(within(ownerRow).getByText(/2 permisos/)).toBeInTheDocument();
@@ -261,6 +262,8 @@ describe("WorkshopRolesSection", () => {
     );
     // Catálogo lazy: se pide recién con el diálogo abierto.
     expect(mockListAssignablePermissions).toHaveBeenCalledWith("w1");
+    // El catálogo arranca colapsado por módulo: se expande Atenciones.
+    await user.click(await screen.findByRole("button", { name: /Atenciones/ }));
     await user.click(
       await screen.findByRole("checkbox", { name: /care-episode\.create/ }),
     );

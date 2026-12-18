@@ -18,6 +18,7 @@ import { ContextChip } from "@/components/layout/context-chip";
 import { selectWorkshop } from "@/lib/active-context";
 import type { SessionUser } from "@/types/auth";
 import type {
+  WorkshopBranch,
   WorkshopDetail,
   WorkshopInvitation,
   WorkshopMember,
@@ -33,6 +34,8 @@ const mockRemoveSpecialty = vi.fn();
 const mockListEpisodes = vi.fn();
 const mockGetVerifications = vi.fn();
 const mockListPhotos = vi.fn();
+const mockUpdateBranch = vi.fn();
+const mockAdminUpdateBranch = vi.fn();
 const mockListMembers = vi.fn();
 const mockListInvitations = vi.fn();
 const mockListRoles = vi.fn();
@@ -55,6 +58,18 @@ vi.mock("@/lib/api", () => ({
     // Solo se invocan en submit; no se ejercitan en este archivo.
     updateWorkshop: () => Promise.reject(new Error("not used")),
     createBranch: () => Promise.reject(new Error("not used")),
+    updateBranch: (
+      workshopId: string,
+      branchId: string,
+      input: unknown,
+    ) => mockUpdateBranch(workshopId, branchId, input),
+  },
+  adminApi: {
+    updateWorkshopBranch: (
+      workshopId: string,
+      branchId: string,
+      input: unknown,
+    ) => mockAdminUpdateBranch(workshopId, branchId, input),
   },
   careEpisodeApi: {
     listCareEpisodes: (args: unknown) => mockListEpisodes(args),
@@ -131,6 +146,22 @@ const frenos: WorkshopSpecialty = {
   code: "FRE",
   name: "Frenos",
   description: null,
+};
+
+const branchFixture: WorkshopBranch = {
+  id: "b1",
+  workshopId: "w1",
+  name: "Sede central",
+  phone: "3511234567",
+  email: "sede@taller.com",
+  street: "Av. Colón",
+  streetNumber: "123",
+  city: "Córdoba",
+  state: "Córdoba",
+  country: "Argentina",
+  postalCode: "5000",
+  isHeadquarters: true,
+  isActive: true,
 };
 
 function makeUser(
@@ -241,6 +272,22 @@ describe("WorkshopDetailPage — tab Resumen (default)", () => {
     expect(screen.getByTestId("workshop-overview-grid").className).toContain(
       "lg:grid-cols-[minmax(0,2.2fr)",
     );
+    // KPIs en grilla de 2 columnas (la de sucursales ocupa el ancho completo).
+    expect(screen.getByTestId("workshop-overview-stats").className).toContain(
+      "grid-cols-2",
+    );
+    // 0 verificaciones pendientes → badge de estado en lugar del hint.
+    expect(await screen.findByText("Todo al día")).toBeInTheDocument();
+  });
+
+  it("con verificaciones pendientes muestra el hint y no el badge 'Todo al día'", async () => {
+    mockGetWorkshop.mockResolvedValue(workshop);
+    mockListSpecialties.mockResolvedValue([]);
+    mockGetVerifications.mockResolvedValue([{ id: "v1" }]);
+    renderPage();
+
+    expect(await screen.findByText("Para revisar hoy")).toBeInTheDocument();
+    expect(screen.queryByText("Todo al día")).not.toBeInTheDocument();
   });
 
   it("con el checklist completo oculta 'Primeros pasos' y la tabla ocupa todo el ancho", async () => {
@@ -629,6 +676,86 @@ describe("WorkshopDetailPage — deep-links Equipo / Roles y gate por prioridad"
       await screen.findByRole("list", { name: "Roles del taller" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Administrador de taller")).toBeInTheDocument();
+  });
+
+  it("?tab=sucursales permite editar una sucursal al owner", async () => {
+    window.history.pushState({}, "", "/workshops/w1?tab=sucursales");
+    mockUser = makeUser(["workshop.branch.update"]);
+    mockGetWorkshop.mockResolvedValue({
+      ...workshop,
+      branches: [branchFixture],
+    });
+    mockListSpecialties.mockResolvedValue([]);
+    mockUpdateBranch.mockResolvedValue({ ...branchFixture, name: "Sede Norte" });
+    const user = userEvent.setup();
+
+    renderPage();
+
+    // Ver: el miembro ve los datos de la sucursal.
+    expect(await screen.findByText("Sede central")).toBeInTheDocument();
+    expect(screen.getByText("sede@taller.com")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Editar sucursal Sede central" }),
+    );
+    const nameInput = await screen.findByLabelText(/Nombre/);
+    await user.clear(nameInput);
+    await user.type(nameInput, "Sede Norte");
+    await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    expect(mockUpdateBranch).toHaveBeenCalledWith(
+      "w1",
+      "b1",
+      expect.objectContaining({ name: "Sede Norte" }),
+    );
+    expect(
+      await screen.findByText("La sucursal se actualizó."),
+    ).toBeInTheDocument();
+  });
+
+  it("?tab=sucursales permite editar al superadmin sin membresía vía endpoint admin", async () => {
+    window.history.pushState({}, "", "/workshops/w1?tab=sucursales");
+    mockUser = {
+      ...makeUser([]),
+      roles: [
+        {
+          id: "r-sa",
+          type: "super_admin",
+          name: "Superadmin",
+          permissions: ["*"],
+        },
+      ],
+      workshopMemberships: [],
+    };
+    mockGetWorkshop.mockResolvedValue({
+      ...workshop,
+      branches: [branchFixture],
+    });
+    mockListSpecialties.mockResolvedValue([]);
+    mockAdminUpdateBranch.mockResolvedValue({
+      ...branchFixture,
+      phone: "3510000000",
+    });
+    const user = userEvent.setup();
+
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Editar sucursal Sede central",
+      }),
+    );
+    const phoneInput = await screen.findByLabelText(/Teléfono/);
+    await user.clear(phoneInput);
+    await user.type(phoneInput, "3510000000");
+    await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    expect(mockAdminUpdateBranch).toHaveBeenCalledWith(
+      "w1",
+      "b1",
+      expect.objectContaining({ phone: "3510000000" }),
+    );
+    expect(mockUpdateBranch).not.toHaveBeenCalled();
   });
 
   it.each([80, 100])(
