@@ -129,6 +129,28 @@ export function resolveCreateBranchError(error: unknown): string {
   return "No se pudo agregar la sucursal. Intentá nuevamente.";
 }
 
+/** Edición de sucursal (PATCH /workshops/:id/branches/:branchId). */
+export function resolveUpdateBranchError(error: unknown): string {
+  const s = status(error);
+
+  if (s === 400 || s === 422) {
+    return "Revisá los datos de la sucursal e intentá nuevamente.";
+  }
+  if (s === 403) {
+    return "Necesitás permiso de administrador del taller para editar sucursales.";
+  }
+  if (s === 404) {
+    return "La sucursal ya no existe. Actualizá la página e intentá nuevamente.";
+  }
+  if (s === 401) {
+    return "Tu sesión expiró. Volvé a iniciar sesión.";
+  }
+  if (s && s >= 500) {
+    return "Error interno del servidor. Intentá más tarde.";
+  }
+  return "No se pudo actualizar la sucursal. Intentá nuevamente.";
+}
+
 /** Carga de especialidades (GET /workshops/:id/specialties y GET /specialties). */
 export function resolveListSpecialtiesError(error: unknown): string {
   const s = status(error);

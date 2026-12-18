@@ -107,6 +107,7 @@ export const PERMISSIONS = {
   memberRoleUpdate: "member.role.update",
   subscriptionManage: "subscription.manage",
   workshopBranchCreate: "workshop.branch.create",
+  workshopBranchUpdate: "workshop.branch.update",
   workshopHoursSet: "workshop.hours.set",
   workshopRolesCreate: "workshop.roles.create",
   workshopRolesDelete: "workshop.roles.delete",

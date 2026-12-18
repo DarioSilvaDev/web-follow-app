@@ -94,6 +94,7 @@ import type {
   CreateBranchInput,
   CreateWorkshopRoleInput,
   InviteWorkshopMemberInput,
+  UpdateBranchInput,
   UpdateWorkshopInput,
   UpdateWorkshopMemberRoleInput,
   UpdateWorkshopRoleDetailsInput,
@@ -1392,6 +1393,21 @@ export const workshopApi = {
       .json<WorkshopBranch>()
       .catch(toApiError),
 
+  /**
+   * PATCH /workshops/:id/branches/:branchId → `UpdateBranchDto`.
+   * Edita los datos de una sucursal existente (`workshop.branch.update`:
+   * owner del taller o super_admin). Devuelve la entidad actualizada.
+   */
+  updateBranch: (
+    workshopId: string,
+    branchId: string,
+    input: UpdateBranchInput,
+  ) =>
+    api
+      .patch(`workshops/${workshopId}/branches/${branchId}`, { json: input })
+      .json<WorkshopBranch>()
+      .catch(toApiError),
+
   // -------------------------------------------------------------------------
   // Lecturas del contexto MIEMBRO (Fase 0/1 del detalle de taller).
   //
@@ -2025,6 +2041,24 @@ export const adminApi = {
     api
       .get(`admin/workshops/${encodeURIComponent(workshopId)}`)
       .json<AdminWorkshopDetail>()
+      .catch(toApiError),
+
+  /**
+   * PATCH /admin/workshops/:id/branches/:branchId → edita una sucursal desde
+   * plataforma (`admin.workshops.branches`: super_admin/admin). Es el camino
+   * del superadmin que no tiene membresía en el taller.
+   */
+  updateWorkshopBranch: (
+    workshopId: string,
+    branchId: string,
+    input: UpdateBranchInput,
+  ) =>
+    api
+      .patch(
+        `admin/workshops/${encodeURIComponent(workshopId)}/branches/${encodeURIComponent(branchId)}`,
+        { json: input },
+      )
+      .json<WorkshopBranch>()
       .catch(toApiError),
 
   /** PATCH /admin/workshops/:id/status → habilitar/deshabilitar taller. */

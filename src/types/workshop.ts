@@ -159,6 +159,23 @@ export interface CreateBranchInput {
   isHeadquarters?: boolean;
 }
 
+/**
+ * PATCH /api/workshops/:id/branches/:branchId → datos editables por el taller.
+ * No incluye `isHeadquarters` (BE-003) ni `isActive` (la baja deja la sucursal
+ * inaccesible: el detalle solo lista activas).
+ */
+export interface UpdateBranchInput {
+  name?: string;
+  phone?: string | null;
+  email?: string | null;
+  street?: string | null;
+  streetNumber?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  postalCode?: string | null;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Contexto MIEMBRO del taller (autoservicio "Mi taller")                     */
 /*                                                                           */
