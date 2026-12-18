@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -60,7 +60,7 @@ export function WorkshopRolesSection({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-base font-medium">Roles del taller</h3>
+          <h3 className="text-lg font-semibold">Roles del taller</h3>
           <p className="text-sm text-muted-foreground">
             Configurá los permisos de cada rol. Los roles del sistema mantienen su identidad fija.
           </p>
@@ -94,62 +94,62 @@ export function WorkshopRolesSection({
         <ul aria-label="Roles del taller" className="flex flex-col gap-2">
           {roles.map((role) => {
             const count = permissionCount(role);
+            const openLabel = role.isSystem
+              ? `Editar permisos de ${role.name}`
+              : `Editar rol ${role.name}`;
+            const openEditor = () => {
+              setBanner(null);
+              setActionError(null);
+              if (role.isSystem) setEditingSystemRole(role);
+              else setEditingCustomRole(role);
+            };
+            const summary = (
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-sm font-medium">{role.name}</span>
+                  {role.isSystem && <Badge variant="secondary">Sistema</Badge>}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Prioridad: {role.priority} · {count} {count === 1 ? "permiso" : "permisos"}
+                </p>
+              </div>
+            );
             return (
               <li
                 key={role.id}
                 aria-label={`Rol: ${role.name}`}
-                className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-lg border p-3"
+                className="flex items-center gap-1 rounded-lg border pr-1.5"
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-sm font-medium">{role.name}</span>
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{role.code}</code>
-                    {role.isSystem && <Badge variant="secondary">Sistema</Badge>}
+                {canUpdate ? (
+                  <button
+                    type="button"
+                    onClick={openEditor}
+                    aria-label={openLabel}
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg p-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {summary}
+                    <ChevronRight
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : (
+                  <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 p-3">
+                    {summary}
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Prioridad: {role.priority} · {count} {count === 1 ? "permiso" : "permisos"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {role.isSystem && canUpdate && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="min-h-11"
-                      onClick={() => { setBanner(null); setActionError(null); setEditingSystemRole(role); }}
-                      aria-label={`Editar permisos de ${role.name}`}
-                    >
-                      Editar permisos
-                    </Button>
-                  )}
-                  {!role.isSystem && canUpdate && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="min-h-11"
-                      onClick={() => { setBanner(null); setActionError(null); setEditingCustomRole(role); }}
-                      aria-label={`Editar rol ${role.name}`}
-                    >
-                      <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                      Editar
-                    </Button>
-                  )}
-                  {!role.isSystem && canDelete && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="min-h-11 text-destructive hover:text-destructive"
-                      onClick={() => { setBanner(null); setActionError(null); setDeletingRole(role); }}
-                      aria-label={`Eliminar rol ${role.name}`}
-                    >
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                      Eliminar
-                    </Button>
-                  )}
-                </div>
+                )}
+                {!role.isSystem && canDelete && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => { setBanner(null); setActionError(null); setDeletingRole(role); }}
+                    aria-label={`Eliminar rol ${role.name}`}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                )}
               </li>
             );
           })}

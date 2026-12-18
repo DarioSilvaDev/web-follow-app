@@ -19,9 +19,9 @@
  * El error NO cierra el diálogo: solo el éxito lo cierra y avisa a la sección.
  */
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Info, Lock, Search, X } from "lucide-react";
+import { ChevronRight, Info, Lock, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -38,6 +38,7 @@ import {
 } from "@/components/workshop/workshop-list-states";
 import { useUpdateWorkshopRole } from "@/hooks/workshop/use-workshop-role-mutations";
 import { workshopApi } from "@/lib/api";
+import { permissionModuleLabel } from "@/lib/permission-labels";
 import { workshopAssignablePermissionKeys } from "@/lib/query-keys";
 import { OWNER_RECOVERY_PERMISSION_CODES } from "@/lib/workshop-access";
 import {
@@ -102,7 +103,46 @@ function groupByModule(
   return Array.from(map, ([module, items]) => ({
     module,
     permissions: [...items].sort((a, b) => a.code.localeCompare(b.code)),
-  })).sort((a, b) => a.module.localeCompare(b.module));
+  })).sort((a, b) =>
+    permissionModuleLabel(a.module).localeCompare(
+      permissionModuleLabel(b.module),
+    ),
+  );
+}
+
+/**
+ * Mensaje de los permisos de recuperación del Owner. El candado explica el
+ * porqué en hover/focus (desktop) o al tocarlo (mobile); el texto también está
+ * siempre disponible para lectores de pantalla vía `OWNER_RECOVERY_HELP_ID`.
+ */
+function LockedPermissionHint() {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="group/lock absolute top-1/2 right-2 -translate-y-1/2">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        onBlur={() => setOpen(false)}
+        aria-label="¿Por qué está bloqueado este permiso?"
+        aria-expanded={open}
+        className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+      <span
+        role="tooltip"
+        className={cn(
+          "pointer-events-none absolute top-1/2 right-full z-20 mr-1 w-52 -translate-y-1/2 rounded-md border bg-popover px-2.5 py-1.5 text-xs leading-snug text-popover-foreground shadow-md transition-opacity",
+          open
+            ? "opacity-100"
+            : "opacity-0 group-hover/lock:opacity-100 group-focus-within/lock:opacity-100",
+        )}
+      >
+        No se pueden quitar: sin ellos nadie podría volver a administrar el
+        taller.
+      </span>
+    </span>
+  );
 }
 
 export function WorkshopSystemRolePermissionsDialog({
@@ -120,6 +160,10 @@ export function WorkshopSystemRolePermissionsDialog({
     assignedCodes(role),
   );
   const [search, setSearch] = useState("");
+  // Acordeón: los módulos arrancan colapsados para evitar un scroll
+  // interminable; al buscar se expanden solos.
+  const [expandedModules, setExpandedModules] = useState<string[]>([]);
+  const panelBaseId = useId();
 
   const permissionsQuery = useQuery({
     queryKey: workshopAssignablePermissionKeys(workshopId).list(),
@@ -165,7 +209,8 @@ export function WorkshopSystemRolePermissionsDialog({
     ? catalog.filter(
         (permission) =>
           permission.code.toLowerCase().includes(term) ||
-          (permission.description ?? "").toLowerCase().includes(term),
+          (permission.description ?? "").toLowerCase().includes(term) ||
+          permissionModuleLabel(permission.module).toLowerCase().includes(term),
       )
     : catalog;
   const groups = groupByModule(filtered);
@@ -179,6 +224,27 @@ export function WorkshopSystemRolePermissionsDialog({
       previous.includes(code)
         ? previous.filter((item) => item !== code)
         : [...previous, code],
+    );
+  };
+
+  /** Marca/desmarca todo un módulo; nunca toca los permisos bloqueados. */
+  const toggleGroup = (codes: readonly string[], select: boolean) => {
+    setSelectedCodes((previous) => {
+      const next = new Set(previous);
+      for (const code of codes) {
+        if (recoveryCodes.has(code)) continue;
+        if (select) next.add(code);
+        else next.delete(code);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const toggleExpanded = (module: string) => {
+    setExpandedModules((previous) =>
+      previous.includes(module)
+        ? previous.filter((item) => item !== module)
+        : [...previous, module],
     );
   };
 
@@ -207,59 +273,47 @@ export function WorkshopSystemRolePermissionsDialog({
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           {/* Identidad: texto estático, no inputs (el backend la rechaza). */}
-          <dl
-            aria-label="Identidad del rol"
-            className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border bg-muted/30 p-3 text-sm"
-          >
-            <dt className="text-muted-foreground">Código</dt>
-            <dd>
-              <code className="font-mono text-xs">{role.code}</code>
-            </dd>
-            <dt className="text-muted-foreground">Nombre</dt>
-            <dd>{role.name}</dd>
-            <dt className="text-muted-foreground">Prioridad</dt>
-            <dd>{role.priority}</dd>
-            <dt className="text-muted-foreground">Tipo</dt>
-            <dd>Rol del sistema</dd>
-          </dl>
+          <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+            <dl
+              aria-label="Identidad del rol"
+              className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1"
+            >
+              <dt className="text-muted-foreground">Código</dt>
+              <dd>
+                <code className="font-mono text-xs">{role.code}</code>
+              </dd>
+              <dt className="text-muted-foreground">Nombre</dt>
+              <dd>{role.name}</dd>
+              <dt className="text-muted-foreground">Prioridad</dt>
+              <dd>{role.priority}</dd>
+              <dt className="text-muted-foreground">Tipo</dt>
+              <dd>Rol del sistema</dd>
+            </dl>
+            <p className="rounded-lg border border-dashed p-2 text-xs font-medium">
+              {selectedList.length}{" "}
+              {selectedList.length === 1
+                ? "permiso asignado"
+                : "permisos asignados"}
+            </p>
+          </div>
           <p className="-mt-2 text-xs text-muted-foreground">
             Estos datos son fijos: identifican al rol. Solo podés cambiar sus
             permisos.
           </p>
 
+          {/* Texto para lectores de pantalla: el mensaje visual vive en el
+              tooltip del candado (hover en desktop, tap en mobile). */}
           {isOwner && (
-            <Callout variant="warning" icon={Lock}>
-              <p className="font-medium">Permisos de recuperación del Dueño</p>
-              <p
-                id={OWNER_RECOVERY_HELP_ID}
-                className="mt-1 font-normal"
-              >
-                No se pueden quitar: sin ellos nadie podría volver a administrar
-                el taller.
-              </p>
-              <ul
-                aria-label="Permisos de recuperación bloqueados"
-                className="mt-2 flex flex-wrap gap-1.5"
-              >
-                {OWNER_RECOVERY_PERMISSION_CODES.map((code) => (
-                  <li key={code}>
-                    <span
-                      aria-describedby={OWNER_RECOVERY_HELP_ID}
-                      className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 font-mono text-[0.7rem] leading-5 text-muted-foreground"
-                    >
-                      <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      {code}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Callout>
+            <p id={OWNER_RECOVERY_HELP_ID} className="sr-only">
+              No se pueden quitar: sin ellos nadie podría volver a administrar el
+              taller.
+            </p>
           )}
 
           {hasNonAssignablePermissions && (
             <Callout variant="info" icon={Info}>
-              Los permisos de plataforma y de concesionaria no se pueden
-              asignar a roles del taller.
+              Los permisos de plataforma y de concesionaria no se pueden asignar
+              a roles del taller.
             </Callout>
           )}
 
@@ -280,64 +334,16 @@ export function WorkshopSystemRolePermissionsDialog({
           </div>
 
           {/* Selección actual: contador + chips removibles (salvo bloqueados). */}
-          <div className="flex flex-col gap-2 rounded-lg border border-dashed p-2">
-            <p className="text-xs font-medium">
-              {selectedList.length}{" "}
-              {selectedList.length === 1
-                ? "permiso seleccionado"
-                : "permisos seleccionados"}
-            </p>
-            {selectedList.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {selectedList.map((code) =>
-                  recoveryCodes.has(code) ? (
-                    <span
-                      key={code}
-                      aria-describedby={OWNER_RECOVERY_HELP_ID}
-                      className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted px-2 py-0.5 font-mono text-[0.7rem] leading-5 text-muted-foreground"
-                    >
-                      <Lock
-                        className="h-3 w-3 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{code}</span>
-                    </span>
-                  ) : (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => toggle(code)}
-                      aria-label={`Quitar permiso ${code}`}
-                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[0.7rem] leading-5 text-foreground transition-colors hover:bg-primary/20"
-                    >
-                      <span className="truncate">{code}</span>
-                      <X
-                        className="h-3 w-3 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  ),
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Ningún permiso seleccionado.
-              </p>
-            )}
-          </div>
 
-          {/* Catálogo agrupado por módulo */}
-          <div className="max-h-80 overflow-y-auto rounded-lg border">
+          {/* Catálogo agrupado por módulo: acordeón sin scroll interno. */}
+          <div className="flex flex-col gap-2">
             {permissionsQuery.isLoading && (
-              <div className="p-3">
-                <WorkshopListSkeleton
-                  label="Cargando permisos…"
-                  rows={4}
-                />
+              <div className="rounded-lg border p-3">
+                <WorkshopListSkeleton label="Cargando permisos…" rows={4} />
               </div>
             )}
             {permissionsQuery.isError && (
-              <div className="p-3">
+              <div className="rounded-lg border p-3">
                 <WorkshopListError
                   message={resolveWorkshopRolesError(permissionsQuery.error)}
                   onRetry={() => permissionsQuery.refetch()}
@@ -345,77 +351,125 @@ export function WorkshopSystemRolePermissionsDialog({
               </div>
             )}
             {permissionsQuery.isSuccess && groups.length === 0 && (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+              <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">
                 {catalog.length === 0
                   ? "No hay permisos disponibles para asignar."
                   : "Ningún permiso coincide con la búsqueda."}
               </p>
             )}
             {groups.map((group) => {
+              const moduleLabel = permissionModuleLabel(group.module);
+              const groupCodes = group.permissions.map(
+                (permission) => permission.code,
+              );
               const selectedInGroup = group.permissions.filter((permission) =>
                 selectedSet.has(permission.code),
               ).length;
+              const allSelected = selectedInGroup === group.permissions.length;
+              const someSelected = selectedInGroup > 0;
+              // Al buscar, todos los grupos con coincidencias se expanden.
+              const expanded =
+                Boolean(term) || expandedModules.includes(group.module);
+              const panelId = `${panelBaseId}-${group.module}`;
               return (
                 <section
                   key={group.module}
-                  aria-label={`Módulo ${group.module}`}
-                  className="border-b last:border-b-0"
+                  aria-label={`Módulo ${moduleLabel}`}
+                  className="overflow-hidden rounded-lg border"
                 >
-                  <header className="flex items-center justify-between gap-2 border-b bg-muted/50 px-3 py-2">
-                    <span className="font-mono text-xs font-semibold tracking-wide">
-                      {group.module}
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className="px-1.5 py-0 text-[0.65rem] leading-4"
+                  <header className="flex items-center gap-1.5 bg-muted/50 pr-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(group.module)}
+                      aria-expanded={expanded}
+                      aria-controls={panelId}
+                      className="flex min-h-10 min-w-0 flex-1 items-center gap-2 py-1.5 pl-2 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                     >
-                      {selectedInGroup}/{group.permissions.length}
-                    </Badge>
+                      <ChevronRight
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground transition-transform",
+                          expanded && "rotate-90",
+                        )}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="truncate text-sm font-medium"
+                        title={group.module}
+                      >
+                        {moduleLabel}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 px-1.5 py-0 text-[0.65rem] leading-4"
+                      >
+                        {selectedInGroup}/{group.permissions.length}
+                      </Badge>
+                    </button>
+                    <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        ref={(element) => {
+                          if (element) {
+                            element.indeterminate =
+                              someSelected && !allSelected;
+                          }
+                        }}
+                        onChange={() => toggleGroup(groupCodes, !allSelected)}
+                        aria-label={`Seleccionar todos los permisos de ${moduleLabel}`}
+                        className="h-4 w-4 rounded border-input accent-primary"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="text-[0.65rem] sm:text-xs"
+                      >
+                        Seleccionar todo
+                      </span>
+                    </label>
                   </header>
-                  <ul className="divide-y divide-border/60">
-                    {group.permissions.map((permission) => {
-                      const locked = recoveryCodes.has(permission.code);
-                      const checked = selectedSet.has(permission.code);
-                      return (
-                        <li key={permission.code}>
-                          <label
-                            className={cn(
-                              "flex items-start gap-2.5 px-3 py-2.5",
-                              locked
-                                ? "cursor-not-allowed bg-muted/20"
-                                : "cursor-pointer transition-colors hover:bg-muted/40",
-                              checked && !locked && "bg-primary/5",
-                            )}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={locked}
-                              onChange={() => toggle(permission.code)}
-                              aria-describedby={
-                                locked ? OWNER_RECOVERY_HELP_ID : undefined
-                              }
-                              className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary disabled:cursor-not-allowed"
-                            />
-                            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <span className="truncate font-mono text-xs font-medium">
-                                {permission.code}
-                              </span>
-                              <span className="text-xs text-muted-foreground">
-                                {permission.description ?? permission.resource}
-                              </span>
-                            </span>
-                            {locked && (
-                              <Lock
-                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                                aria-hidden="true"
+                  {expanded && (
+                    <ul id={panelId} className="divide-y divide-border/60">
+                      {group.permissions.map((permission) => {
+                        const locked = recoveryCodes.has(permission.code);
+                        const checked = selectedSet.has(permission.code);
+                        return (
+                          <li key={permission.code} className="relative">
+                            <label
+                              className={cn(
+                                "flex items-start gap-2.5 px-3 py-2.5",
+                                locked && "pr-10",
+                                locked
+                                  ? "cursor-not-allowed bg-muted/20"
+                                  : "cursor-pointer transition-colors hover:bg-muted/40",
+                                checked && !locked && "bg-primary/5",
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={locked}
+                                onChange={() => toggle(permission.code)}
+                                aria-describedby={
+                                  locked ? OWNER_RECOVERY_HELP_ID : undefined
+                                }
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary disabled:cursor-not-allowed"
                               />
-                            )}
-                          </label>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span className="text-sm font-medium leading-snug text-foreground">
+                                  {permission.description ??
+                                    permission.resource}
+                                </span>
+                                <span className="truncate font-mono text-[0.7rem] leading-4 text-muted-foreground">
+                                  {permission.code}
+                                </span>
+                              </span>
+                            </label>
+                            {locked && <LockedPermissionHint />}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </section>
               );
             })}
@@ -427,7 +481,7 @@ export function WorkshopSystemRolePermissionsDialog({
             </Callout>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+          <div className="sticky bottom-0 z-10 -mx-6 -mb-6 flex flex-wrap items-center justify-end gap-2 border-t bg-background px-6 py-3">
             {hasChanges && (
               <span
                 role="status"
@@ -441,10 +495,15 @@ export function WorkshopSystemRolePermissionsDialog({
               variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={mutation.isPending}
+              className="min-h-11 flex-1 sm:flex-none"
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={!hasChanges || mutation.isPending}>
+            <Button
+              type="submit"
+              disabled={!hasChanges || mutation.isPending}
+              className="min-h-11 flex-1 sm:flex-none"
+            >
               {mutation.isPending ? "Guardando…" : "Guardar permisos"}
             </Button>
           </div>
