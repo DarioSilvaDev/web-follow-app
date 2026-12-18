@@ -370,36 +370,49 @@ export default function AdminWorkshopDetailPage() {
           <CardHeader>
             <CardTitle className="text-base">Sucursales</CardTitle>
           </CardHeader>
-          <CardContent className="overflow-x-auto">
+          <CardContent>
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Sucursales del taller</caption>
               <thead>
                 <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                  <th scope="col" className="px-3 py-2 font-medium">Nombre</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Dirección</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Tipo</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Estado</th>
+                  <th scope="col" className="px-2 py-2 font-medium sm:px-3">Nombre</th>
+                  <th scope="col" className="hidden px-3 py-2 font-medium sm:table-cell">Dirección</th>
+                  <th scope="col" className="hidden px-3 py-2 font-medium sm:table-cell">Tipo</th>
+                  <th scope="col" className="px-2 py-2 font-medium sm:px-3">Estado</th>
                 </tr>
               </thead>
               <tbody>
                 {workshop.branches.map((branch) => (
                   <tr key={branch.id} className="border-b border-border last:border-b-0">
-                    <td className="px-3 py-2.5 font-medium text-foreground">
+                    <td className="px-2 py-2.5 font-medium text-foreground sm:px-3">
                       {branch.name}
+                      {/* Mobile: dirección y tipo apilados (columnas ocultas). */}
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs font-normal text-muted-foreground sm:hidden">
+                        <span className="min-w-0 break-words">
+                          {[branch.street, branch.streetNumber, branch.city, branch.state]
+                            .filter(Boolean)
+                            .join(", ") || "Sin dirección"}
+                        </span>
+                        {branch.isHeadquarters ? (
+                          <Badge variant="info">Casa central</Badge>
+                        ) : (
+                          <span>Sucursal</span>
+                        )}
+                      </span>
                     </td>
-                    <td className="px-3 py-2.5 text-muted-foreground">
+                    <td className="hidden px-3 py-2.5 text-muted-foreground sm:table-cell">
                       {[branch.street, branch.streetNumber, branch.city, branch.state]
                         .filter(Boolean)
                         .join(", ") || "—"}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="hidden px-3 py-2.5 sm:table-cell">
                       {branch.isHeadquarters ? (
                         <Badge variant="info">Casa central</Badge>
                       ) : (
                         <span className="text-muted-foreground">Sucursal</span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-2 py-2.5 sm:px-3">
                       {branch.isActive ? (
                         <Badge variant="success">Activa</Badge>
                       ) : (

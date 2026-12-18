@@ -143,22 +143,13 @@ export default function AdminDealershipsPage() {
       : null;
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Concesionarias</h1>
-          <p className="text-sm text-muted-foreground">
-            Creá concesionarias desde la plataforma y gestioná la invitación al
-            dueño.
-          </p>
-        </div>
-        <Link
-          href="/admin/dealerships/nueva"
-          className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-        >
-          <Store className="h-3.5 w-3.5" />
-          Nueva concesionaria
-        </Link>
+    <div className="flex flex-col gap-5 pb-24 sm:gap-4">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Concesionarias</h1>
+        <p className="text-sm text-muted-foreground">
+          Creá concesionarias desde la plataforma y gestioná la invitación al
+          dueño.
+        </p>
       </div>
 
       <AdminDirectoryStatusFilter
@@ -192,15 +183,6 @@ export default function AdminDealershipsPage() {
                 statusFilter === "all"
                   ? "Creá la primera concesionaria para comenzar a gestionar el ecosistema."
                   : "No hay concesionarias en este estado."
-              }
-              action={
-                <Link
-                  href="/admin/dealerships/nueva"
-                  className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-                >
-                  <Store className="h-3.5 w-3.5" />
-                  Nueva concesionaria
-                </Link>
               }
             />
           </Card>
@@ -382,6 +364,19 @@ export default function AdminDealershipsPage() {
           });
         }}
       />
-    </>
+
+      {/* Única CTA de la pantalla (reemplaza al botón superior y al del
+          empty state). */}
+      <Link
+        href="/admin/dealerships/nueva"
+        className={cn(
+          buttonVariants(),
+          "fixed bottom-[calc(env(safe-area-inset-bottom)_+_1.25rem)] right-5 z-40 h-12 gap-2 rounded-full px-4 shadow-lg",
+        )}
+      >
+        <Store className="h-4 w-4" />
+        Nueva concesionaria
+      </Link>
+    </div>
   );
 }

@@ -139,22 +139,12 @@ export default function AdminWorkshopsPage() {
       : null;
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Talleres</h1>
-          <p className="text-sm text-muted-foreground">
-            Creá talleres desde la plataforma y gestioná la invitación al
-            dueño.
-          </p>
-        </div>
-        <Link
-          href="/admin/workshops/nueva"
-          className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-        >
-          <Wrench className="h-3.5 w-3.5" />
-          Nuevo taller
-        </Link>
+    <div className="flex flex-col gap-5 pb-24 sm:gap-4">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Talleres</h1>
+        <p className="text-sm text-muted-foreground">
+          Creá talleres desde la plataforma y gestioná la invitación al dueño.
+        </p>
       </div>
 
       <AdminDirectoryStatusFilter
@@ -188,15 +178,6 @@ export default function AdminWorkshopsPage() {
                 statusFilter === "all"
                   ? "Los talleres se suman cuando se registran en la plataforma."
                   : "No hay talleres en este estado."
-              }
-              action={
-                <Link
-                  href="/admin/workshops/nueva"
-                  className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-                >
-                  <Wrench className="h-3.5 w-3.5" />
-                  Nuevo taller
-                </Link>
               }
             />
           </Card>
@@ -361,6 +342,19 @@ export default function AdminWorkshopsPage() {
           });
         }}
       />
-    </>
+
+      {/* Única CTA de la pantalla (reemplaza al botón superior y al del
+          empty state). */}
+      <Link
+        href="/admin/workshops/nueva"
+        className={cn(
+          buttonVariants(),
+          "fixed bottom-[calc(env(safe-area-inset-bottom)_+_1.25rem)] right-5 z-40 h-12 gap-2 rounded-full px-4 shadow-lg",
+        )}
+      >
+        <Wrench className="h-4 w-4" />
+        Nuevo taller
+      </Link>
+    </div>
   );
 }
