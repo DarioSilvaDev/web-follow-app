@@ -597,3 +597,90 @@ export interface ImpersonateUserResult {
     roles: AdminUserRoleItem[];
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Catálogo de atención (admin) — especialidades y tipos de atención  */
+/*                                                                     */
+/* Contrato backend VERIFICADO (administration module):                */
+/* - GET    /admin/specialties → SpecialtyResponseDto[]                */
+/* - POST   /admin/specialties { code, name, description? }            */
+/* - PATCH  /admin/specialties/:id { code?, name?, description? }      */
+/* - DELETE /admin/specialties/:id                                     */
+/* - GET    /admin/service-types → ServiceTypeResponseDto[]           */
+/*   (con usageCount y specialties vinculadas)                         */
+/* - POST   /admin/service-types { code, name, description?, isActive? } */
+/* - PATCH  /admin/service-types/:id (mismos campos, todos opcionales) */
+/* - DELETE /admin/service-types/:id → 409 si está en uso; alternativa: */
+/*   desactivar (isActive=false)                                        */
+/* - PUT    /admin/service-types/:id/specialties { specialtyIds }      */
+/*   → reemplaza el set completo; [] desvincula todo                    */
+/* ------------------------------------------------------------------ */
+
+/** Especialidad del catálogo (SpecialtyResponseDto). */
+export interface AdminSpecialtyItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+}
+
+/** Referencia breve de especialidad vinculada a un tipo de atención. */
+export interface AdminServiceTypeSpecialtyRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/**
+ * Campos base de un tipo de atención. Es lo que devuelven POST y PATCH
+ * (el controller no incluye relaciones ni contadores en esas respuestas).
+ */
+export interface AdminServiceTypeBase {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+}
+
+/** `GET /admin/service-types` → item (ServiceTypeResponseDto). */
+export interface AdminServiceTypeItem extends AdminServiceTypeBase {
+  /** Episodios de atención que referencian el tipo (si > 0, desactivar en vez de borrar). */
+  usageCount: number;
+  specialties: AdminServiceTypeSpecialtyRef[];
+}
+
+/** `POST /admin/specialties` → body. */
+export interface CreateAdminSpecialtyInput {
+  code: string;
+  name: string;
+  description?: string;
+}
+
+/** `PATCH /admin/specialties/:id` → body (parcial). */
+export interface UpdateAdminSpecialtyInput {
+  code?: string;
+  name?: string;
+  description?: string;
+}
+
+/** `POST /admin/service-types` → body. */
+export interface CreateAdminServiceTypeInput {
+  code: string;
+  name: string;
+  description?: string;
+  isActive?: boolean;
+}
+
+/** `PATCH /admin/service-types/:id` → body (parcial; isActive activa/desactiva). */
+export interface UpdateAdminServiceTypeInput {
+  code?: string;
+  name?: string;
+  description?: string;
+  isActive?: boolean;
+}
+
+/** `PUT /admin/service-types/:id/specialties` → body (reemplaza el set). */
+export interface SetAdminServiceTypeSpecialtiesInput {
+  specialtyIds: string[];
+}

@@ -41,6 +41,9 @@ import type {
   AdminEntityRoleItem,
   AdminMemberItem,
   AdminAddMemberResult,
+  AdminServiceTypeBase,
+  AdminServiceTypeItem,
+  AdminSpecialtyItem,
   AdminSystemRoleItem,
   AdminUserDetail,
   AdminUserListResponse,
@@ -49,6 +52,8 @@ import type {
   AssignSystemRoleInput,
   CreateAdminDealershipInput,
   CreateAdminDealershipResult,
+  CreateAdminServiceTypeInput,
+  CreateAdminSpecialtyInput,
   CreateAdminWorkshopInput,
   CreateAdminWorkshopResult,
   ImpersonateUserResult,
@@ -58,8 +63,11 @@ import type {
   ResendInvitationResult,
   ResendWorkshopInvitationResult,
   RevokeSystemRoleInput,
+  SetAdminServiceTypeSpecialtiesInput,
   UpdateAdminDealershipInput,
   UpdateAdminDealershipStatusInput,
+  UpdateAdminServiceTypeInput,
+  UpdateAdminSpecialtyInput,
   UpdateAdminUserStatusInput,
   UpdateAdminWorkshopStatusInput,
 } from "@/types/admin";
@@ -2274,6 +2282,80 @@ export const adminApi = {
     api
       .delete(`admin/permissions/${encodeURIComponent(id)}`)
       .then(() => undefined as void)
+      .catch(toApiError),
+
+  // -----------------------------------------------------------------------
+  // Catálogo de atención (workspace admin) — especialidades y tipos de
+  // atención. Respuestas SIN envoltura { data, meta }.
+  // -----------------------------------------------------------------------
+
+  /** GET /admin/specialties → SpecialtyResponseDto[] */
+  listSpecialties: () =>
+    api
+      .get("admin/specialties")
+      .json<AdminSpecialtyItem[]>()
+      .catch(toApiError),
+
+  /** POST /admin/specialties { code, name, description? } → SpecialtyResponseDto */
+  createSpecialty: (input: CreateAdminSpecialtyInput) =>
+    api
+      .post("admin/specialties", { json: input })
+      .json<AdminSpecialtyItem>()
+      .catch(toApiError),
+
+  /** PATCH /admin/specialties/:id → SpecialtyResponseDto (409 si el code existe). */
+  updateSpecialty: (id: string, input: UpdateAdminSpecialtyInput) =>
+    api
+      .patch(`admin/specialties/${encodeURIComponent(id)}`, { json: input })
+      .json<AdminSpecialtyItem>()
+      .catch(toApiError),
+
+  /** DELETE /admin/specialties/:id → sin body (404 si no existe). */
+  deleteSpecialty: (id: string) =>
+    api
+      .delete(`admin/specialties/${encodeURIComponent(id)}`)
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  /** GET /admin/service-types → ServiceTypeResponseDto[] (con usos y especialidades). */
+  listServiceTypes: () =>
+    api
+      .get("admin/service-types")
+      .json<AdminServiceTypeItem[]>()
+      .catch(toApiError),
+
+  /** POST /admin/service-types → campos base (sin relaciones ni contadores). */
+  createServiceType: (input: CreateAdminServiceTypeInput) =>
+    api
+      .post("admin/service-types", { json: input })
+      .json<AdminServiceTypeBase>()
+      .catch(toApiError),
+
+  /** PATCH /admin/service-types/:id → campos base (409 si el code existe). */
+  updateServiceType: (id: string, input: UpdateAdminServiceTypeInput) =>
+    api
+      .patch(`admin/service-types/${encodeURIComponent(id)}`, { json: input })
+      .json<AdminServiceTypeBase>()
+      .catch(toApiError),
+
+  /**
+   * DELETE /admin/service-types/:id → sin body.
+   * 409 si el tipo está en uso por atenciones: desactivarlo (isActive=false)
+   * en lugar de borrarlo.
+   */
+  deleteServiceType: (id: string) =>
+    api
+      .delete(`admin/service-types/${encodeURIComponent(id)}`)
+      .then(() => undefined as void)
+      .catch(toApiError),
+
+  /** PUT /admin/service-types/:id/specialties { specialtyIds } → reemplaza el set. */
+  setServiceTypeSpecialties: (id: string, specialtyIds: string[]) =>
+    api
+      .put(`admin/service-types/${encodeURIComponent(id)}/specialties`, {
+        json: { specialtyIds } satisfies SetAdminServiceTypeSpecialtiesInput,
+      })
+      .json<AdminServiceTypeItem>()
       .catch(toApiError),
 
   // -----------------------------------------------------------------------

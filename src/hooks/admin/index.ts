@@ -16,3 +16,13 @@ export {
   useUpdateDealershipRole,
   useDeleteDealershipRole,
 } from "./useDealershipRoleMutations";
+export { useAdminSpecialties, useAdminServiceTypes } from "./useServiceCatalog";
+export {
+  useCreateAdminSpecialty,
+  useUpdateAdminSpecialty,
+  useDeleteAdminSpecialty,
+  useCreateAdminServiceType,
+  useUpdateAdminServiceType,
+  useDeleteAdminServiceType,
+  useSetAdminServiceTypeSpecialties,
+} from "./useServiceCatalogMutations";

@@ -370,3 +370,37 @@ export function adminEntityKeys(
 export function adminEntitySearchKey(entityType: string, q: string) {
   return ["admin-entity-search", entityType, q] as const;
 }
+
+/**
+ * Query keys del catálogo de atención en el workspace admin
+ * (`/admin/specialties` y `/admin/service-types`).
+ *
+ * Un único prefijo raíz agrupa ambas listas: un cambio en una especialidad
+ * impacta también en los tipos de atención que la referencian, así que la
+ * invalidación del catálogo se hace de una sola vez.
+ */
+export const serviceCatalogKeys = {
+  /** Prefijo raíz: invalida especialidades y tipos de atención. */
+  all: ["service-catalog"] as const,
+
+  /** Listado de especialidades (`GET /admin/specialties`). */
+  specialties: () => [...serviceCatalogKeys.all, "specialties"] as const,
+
+  /** Listado de tipos de atención (`GET /admin/service-types`). */
+  serviceTypes: () => [...serviceCatalogKeys.all, "service-types"] as const,
+} as const;
+
+/**
+ * Invalida todas las superficies que dependen del catálogo de atención:
+ * las listas del admin, el catálogo público de especialidades que usa el
+ * taller y los tipos de atención del check-in (se derivan de especialidades).
+ */
+export async function invalidateServiceCatalogViews(
+  queryClient: QueryClient,
+): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: serviceCatalogKeys.all }),
+    queryClient.invalidateQueries({ queryKey: workshopKeys.specialtyCatalog() }),
+    queryClient.invalidateQueries({ queryKey: careEpisodeKeys.serviceTypesAll() }),
+  ]);
+}
