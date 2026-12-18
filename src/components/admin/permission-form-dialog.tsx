@@ -42,6 +42,12 @@ export interface PermissionFormDialogProps {
   error?: string | null;
   /** Etiqueta del botón disparador (default según modo). */
   triggerLabel?: string;
+  /**
+   * Renderiza el botón disparador interno. Default true.
+   * false cuando la apertura la controla el consumidor (FAB) para no
+   * duplicar CTAs.
+   */
+  showTrigger?: boolean;
 }
 
 export function PermissionFormDialog({
@@ -54,6 +60,7 @@ export function PermissionFormDialog({
   isPending = false,
   error = null,
   triggerLabel,
+  showTrigger = true,
 }: PermissionFormDialogProps) {
   const isCreate = mode === "create";
   const perm = permission ?? null;
@@ -78,9 +85,13 @@ export function PermissionFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger render={<Button variant="outline" size="sm" disabled={isPending} />}>
-        {triggerText}
-      </DialogTrigger>
+      {showTrigger && (
+        <DialogTrigger
+          render={<Button variant="outline" size="sm" disabled={isPending} />}
+        >
+          {triggerText}
+        </DialogTrigger>
+      )}
       <DialogPopup>
         <DialogTitle>
           {isCreate ? "Crear permiso" : "Editar permiso"}

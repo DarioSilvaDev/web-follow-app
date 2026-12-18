@@ -17,7 +17,6 @@
  */
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Card,
@@ -25,6 +24,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { AdminNoAccessState } from "@/components/admin/admin-no-access-state";
 import { useAuth } from "@/hooks/use-auth";
 import { can } from "@/lib/admin-access";
@@ -44,8 +44,6 @@ import {
   PermissionFormDialog,
   ConfirmDialog,
 } from "@/components/admin";
-import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
 
 const BANNER_DURATION_MS = 4000;
 
@@ -70,6 +68,8 @@ function AdminPermissionsContent() {
   const [openCreate, setOpenCreate] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [selectedModule, setSelectedModule] = useState("all");
+  const [codeSearch, setCodeSearch] = useState("");
 
   const canCreate = can(user, "admin.permissions.create");
 
@@ -123,7 +123,7 @@ function AdminPermissionsContent() {
   const modules = Array.from(new Set(permissions.map((p) => p.module))).sort();
 
   return (
-    <>
+    <div className="flex flex-col gap-5 pb-24 sm:gap-4">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Permisos</h1>
@@ -131,19 +131,6 @@ function AdminPermissionsContent() {
             Gestioná los permisos de plataforma (módulo / recurso / acción).
           </p>
         </div>
-        {canCreate && (
-          <Link
-            href="#create"
-            onClick={(e) => {
-              e.preventDefault();
-              setOpenCreate(true);
-            }}
-            className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Nuevo permiso
-          </Link>
-        )}
       </div>
 
       {banner && (
@@ -175,9 +162,10 @@ function AdminPermissionsContent() {
           permissions={permissions}
           isLoading={permissionsQuery.isLoading}
           modules={modules}
-          selectedModule="all"
-          onModuleChange={() => {}}
-          onCreate={() => setOpenCreate(true)}
+          selectedModule={selectedModule}
+          onModuleChange={setSelectedModule}
+          searchTerm={codeSearch}
+          onSearchChange={setCodeSearch}
           onEdit={(id) => {
             // Redirige a la ruta de edición
             router.push(`/admin/permissions/${id}`);
@@ -193,6 +181,7 @@ function AdminPermissionsContent() {
         mode="create"
         modules={modules}
         onSubmit={handleCreate}
+        showTrigger={false}
       />
 
       <ConfirmDialog
@@ -220,6 +209,18 @@ function AdminPermissionsContent() {
           handleDelete(deleteId);
         }}
       />
-    </>
+
+      {/* Única CTA de la pantalla (reemplaza al botón superior y al del
+          empty state). */}
+      {canCreate && (
+        <Button
+          onClick={() => setOpenCreate(true)}
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)_+_1.25rem)] right-5 z-40 h-12 gap-2 rounded-full px-4 shadow-lg"
+        >
+          <Plus className="h-4 w-4" />
+          Nuevo permiso
+        </Button>
+      )}
+    </div>
   );
 }

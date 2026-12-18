@@ -1,8 +1,10 @@
 ﻿"use client";
 
+import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { SectionHeader } from "@/components/ui/section-header";
@@ -26,6 +28,10 @@ export interface PermissionListProps {
   /** Módulo seleccionado en el filtro ("all" = ninguno). */
   selectedModule?: PermissionModuleFilter;
   onModuleChange?: (module: PermissionModuleFilter) => void;
+  /** Búsqueda instantánea por `permission.code`. */
+  searchTerm?: string;
+  onSearchChange?: (term: string) => void;
+  searchPlaceholder?: string;
   /** Alta de permiso (task). */
   onCreate?: () => void;
   /** Banners inline. */
@@ -48,16 +54,24 @@ export function PermissionList({
   modules = [],
   selectedModule = ALL_MODULES,
   onModuleChange,
+  searchTerm = "",
+  onSearchChange,
+  searchPlaceholder = "Buscar por código...",
   onCreate,
   error = null,
   success = null,
   createLabel = "Crear permiso",
   moduleLabel = "Módulo",
 }: PermissionListProps) {
-  const filtered =
-    selectedModule === ALL_MODULES || !onModuleChange
-      ? permissions
-      : permissions.filter((p) => p.module === selectedModule);
+  const term = searchTerm.trim().toLowerCase();
+  const filtered = permissions.filter((p) => {
+    const matchesModule =
+      selectedModule === ALL_MODULES || !onModuleChange
+        ? true
+        : p.module === selectedModule;
+    const matchesSearch = !term || p.code.toLowerCase().includes(term);
+    return matchesModule && matchesSearch;
+  });
 
   if (isLoading) {
     return (
@@ -83,23 +97,71 @@ export function PermissionList({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div className="flex flex-col gap-1.5 w-full sm:w-auto">
-          <Label className="text-muted-foreground">{moduleLabel}</Label>
-          <Select
-            value={selectedModule}
-            onChange={(event) =>
-              onModuleChange?.(event.target.value as PermissionModuleFilter)
-            }
-            className="w-full sm:w-[220px]"
-            disabled={!onModuleChange}
+          <Label
+            htmlFor="permission-module-filter"
+            className="text-muted-foreground"
           >
-            <option value={ALL_MODULES}>Todos los módulos</option>
-            {modules.map((module) => (
-              <option key={module} value={module}>
-                {module}
-              </option>
-            ))}
-          </Select>
+            {moduleLabel}
+          </Label>
+          <div className="flex items-center gap-2">
+            <Select
+              id="permission-module-filter"
+              value={selectedModule}
+              onChange={(event) =>
+                onModuleChange?.(
+                  event.target.value as PermissionModuleFilter,
+                )
+              }
+              className="w-full sm:w-[220px]"
+              disabled={!onModuleChange}
+            >
+              <option value={ALL_MODULES}>Todos los módulos</option>
+              {modules.map((module) => (
+                <option key={module} value={module}>
+                  {module}
+                </option>
+              ))}
+            </Select>
+            {onModuleChange && selectedModule !== ALL_MODULES && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onModuleChange(ALL_MODULES)}
+                aria-label="Limpiar filtro de módulo"
+                className="shrink-0 gap-1"
+              >
+                <X className="h-3.5 w-3.5" />
+                Limpiar
+              </Button>
+            )}
+          </div>
         </div>
+
+        {onSearchChange && (
+          <div className="flex w-full flex-col gap-1.5 sm:max-w-xs">
+            <Label
+              htmlFor="permission-code-search"
+              className="text-muted-foreground"
+            >
+              Buscar
+            </Label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                id="permission-code-search"
+                type="search"
+                value={searchTerm}
+                onChange={(event) => onSearchChange(event.target.value)}
+                placeholder={searchPlaceholder}
+                autoComplete="off"
+                className="pl-9"
+              />
+            </div>
+          </div>
+        )}
 
         {onCreate && (
           <Button onClick={onCreate} className="shrink-0">
@@ -122,15 +184,27 @@ export function PermissionList({
 
       {filtered.length === 0 ? (
         <EmptyState
-          title="No hay permisos registrados"
-          description={
-            selectedModule === ALL_MODULES
-              ? "Aún no hay permisos de plataforma creados."
-              : `No hay permisos en el módulo “${displayLabel}”.`
+          title={
+            term
+              ? "No hay permisos que coincidan"
+              : "No hay permisos registrados"
           }
-          action={onCreate ? (
-            <Button onClick={onCreate}>{createLabel}</Button>
-          ) : null}
+          description={
+            term
+              ? `Ningún permiso coincide con “${searchTerm.trim()}”.`
+              : selectedModule === ALL_MODULES
+                ? "Aún no hay permisos de plataforma creados."
+                : `No hay permisos en el módulo “${displayLabel}”.`
+          }
+          action={
+            term && onSearchChange ? (
+              <Button variant="outline" onClick={() => onSearchChange("")}>
+                Limpiar búsqueda
+              </Button>
+            ) : onCreate ? (
+              <Button onClick={onCreate}>{createLabel}</Button>
+            ) : null
+          }
         />
       ) : (
         <div className="divide-y divide-muted/30 rounded-lg border">
