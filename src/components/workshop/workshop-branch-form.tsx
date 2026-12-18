@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Formulario de alta de sucursal, compartido por:
- * - la pestaña Sucursales de `/workshops/[id]` (`WorkshopBranchesSection`);
+ * Formulario de sucursal, compartido por:
+ * - la pestaña Sucursales de `/workshops/[id]` (`WorkshopBranchesSection`),
+ *   en alta y en edición;
  * - el diálogo inline de `/atenciones/nueva` (para no perder la patente
  *   ya buscada al agregar la primera sucursal).
  *
@@ -18,15 +19,22 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { Loader2 } from "lucide-react";
+import { Loader2, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { workshopApi } from "@/lib/api";
 import { workshopKeys } from "@/lib/query-keys";
-import { resolveCreateBranchError } from "@/lib/workshop-errors";
-import type { WorkshopDetail } from "@/types/workshop";
+import {
+  resolveCreateBranchError,
+  resolveUpdateBranchError,
+} from "@/lib/workshop-errors";
+import type {
+  UpdateBranchInput,
+  WorkshopBranch,
+  WorkshopDetail,
+} from "@/types/workshop";
 
 const optionalText = (max: number, label: string) =>
   z
@@ -61,6 +69,13 @@ type BranchValues = z.infer<typeof branchSchema>;
 
 export interface WorkshopBranchFormProps {
   workshop: WorkshopDetail;
+  /** Si viene, edita esa sucursal en lugar de crear una nueva. */
+  branch?: WorkshopBranch;
+  /**
+   * Persistencia del modo edición. Default: `workshopApi.updateBranch`.
+   * La pestaña lo overridea para el superadmin sin membresía (endpoint admin).
+   */
+  onUpdate?: (branchId: string, input: UpdateBranchInput) => Promise<unknown>;
   onSuccess: () => void;
   onCancel: () => void;
   /** Estado HTTP del error, para que la pestaña pueda ocultar sus CTAs. */
@@ -69,15 +84,18 @@ export interface WorkshopBranchFormProps {
 
 export function WorkshopBranchForm({
   workshop,
+  branch,
+  onUpdate,
   onSuccess,
   onCancel,
   onError,
 }: WorkshopBranchFormProps) {
+  const isEdit = Boolean(branch);
   const queryClient = useQueryClient();
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const hasHeadquarters = (workshop.branches ?? []).some(
-    (branch) => branch.isHeadquarters,
+    (item) => item.isHeadquarters,
   );
 
   const {
@@ -88,36 +106,46 @@ export function WorkshopBranchForm({
   } = useForm<BranchValues>({
     resolver: zodResolver(branchSchema),
     defaultValues: {
-      name: "",
-      phone: "",
-      email: "",
-      street: "",
-      streetNumber: "",
-      city: "",
-      state: "",
-      postalCode: "",
+      name: branch?.name ?? "",
+      phone: branch?.phone ?? "",
+      email: branch?.email ?? "",
+      street: branch?.street ?? "",
+      streetNumber: branch?.streetNumber ?? "",
+      city: branch?.city ?? "",
+      state: branch?.state ?? "",
+      postalCode: branch?.postalCode ?? "",
       // La primera sucursal creada es la sede por defecto: si no hay ninguna,
       // no tiene sentido pedir que lo decida el usuario.
-      isHeadquarters: !hasHeadquarters,
+      isHeadquarters: branch?.isHeadquarters ?? !hasHeadquarters,
     },
   });
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
+    const payload = {
+      name: values.name.trim(),
+      phone: values.phone?.trim() || null,
+      email: values.email?.trim() || null,
+      street: values.street?.trim() || null,
+      streetNumber: values.streetNumber?.trim() || null,
+      city: values.city?.trim() || null,
+      state: values.state?.trim() || null,
+      postalCode: values.postalCode?.trim() || null,
+    };
     try {
-      await workshopApi.createBranch(workshop.id, {
-        name: values.name.trim(),
-        phone: values.phone?.trim() || null,
-        email: values.email?.trim() || null,
-        street: values.street?.trim() || null,
-        streetNumber: values.streetNumber?.trim() || null,
-        city: values.city?.trim() || null,
-        state: values.state?.trim() || null,
-        postalCode: values.postalCode?.trim() || null,
-        // Se refuerza acá y no solo en el `disabled`: un input deshabilitado no
-        // emite cambios, pero el valor no debe depender de ese detalle de RHF.
-        isHeadquarters: values.isHeadquarters && !hasHeadquarters,
-      });
+      if (branch) {
+        await (onUpdate ?? ((branchId, input) => workshopApi.updateBranch(workshop.id, branchId, input)))(
+          branch.id,
+          payload,
+        );
+      } else {
+        await workshopApi.createBranch(workshop.id, {
+          ...payload,
+          // Se refuerza acá y no solo en el `disabled`: un input deshabilitado no
+          // emite cambios, pero el valor no debe depender de ese detalle de RHF.
+          isHeadquarters: values.isHeadquarters && !hasHeadquarters,
+        });
+      }
       await queryClient.invalidateQueries({
         queryKey: workshopKeys.detail(workshop.id),
       });
@@ -126,7 +154,9 @@ export function WorkshopBranchForm({
     } catch (error) {
       const status = (error as { status?: number })?.status;
       onError?.(status);
-      setSubmitError(resolveCreateBranchError(error));
+      setSubmitError(
+        isEdit ? resolveUpdateBranchError(error) : resolveCreateBranchError(error),
+      );
     }
   });
 
@@ -134,12 +164,32 @@ export function WorkshopBranchForm({
     <form
       onSubmit={onSubmit}
       data-tour="workshop-form-sucursal"
-      className="flex flex-col gap-4 rounded-lg border p-4"
+      className="flex flex-col gap-4"
       noValidate
     >
-      <h3 className="text-sm font-medium">Nueva sucursal</h3>
+      <div className="flex items-center gap-1">
+        {isEdit && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-9 shrink-0"
+            onClick={onCancel}
+            aria-label="Volver a sucursales"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        )}
+        <h3 className="text-base font-semibold">
+          {isEdit ? "Editar sucursal" : "Nueva sucursal"}
+        </h3>
+      </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <fieldset className="flex flex-col gap-3 rounded-xl border p-4">
+        <legend className="px-1 text-sm font-medium">
+          Información general
+        </legend>
+
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="branch-name">
             Nombre <span className="text-destructive">*</span>
@@ -164,6 +214,7 @@ export function WorkshopBranchForm({
             id="branch-phone"
             type="tel"
             autoComplete="tel"
+            placeholder="Ej. +54 11 1234-5678"
             aria-invalid={Boolean(errors.phone)}
             {...register("phone")}
           />
@@ -180,6 +231,7 @@ export function WorkshopBranchForm({
             id="branch-email"
             type="email"
             autoComplete="email"
+            placeholder="sucursal@taller.com"
             aria-invalid={Boolean(errors.email)}
             {...register("email")}
           />
@@ -189,106 +241,123 @@ export function WorkshopBranchForm({
             </p>
           )}
         </div>
+      </fieldset>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="branch-city">Ciudad</Label>
-          <Input
-            id="branch-city"
-            type="text"
-            aria-invalid={Boolean(errors.city)}
-            {...register("city")}
-          />
-          {errors.city && (
-            <p className="text-xs text-destructive" role="alert">
-              {errors.city.message}
-            </p>
-          )}
+      <fieldset className="flex flex-col gap-3 rounded-xl border p-4">
+        <legend className="px-1 text-sm font-medium">Ubicación</legend>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="branch-street">Calle</Label>
+            <Input
+              id="branch-street"
+              type="text"
+              placeholder="Calle"
+              aria-invalid={Boolean(errors.street)}
+              {...register("street")}
+            />
+            {errors.street && (
+              <p className="text-xs text-destructive" role="alert">
+                {errors.street.message}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="branch-street-number">Número</Label>
+            <Input
+              id="branch-street-number"
+              type="text"
+              placeholder="Número"
+              aria-invalid={Boolean(errors.streetNumber)}
+              {...register("streetNumber")}
+            />
+            {errors.streetNumber && (
+              <p className="text-xs text-destructive" role="alert">
+                {errors.streetNumber.message}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="branch-city">Ciudad</Label>
+            <Input
+              id="branch-city"
+              type="text"
+              placeholder="Ciudad"
+              aria-invalid={Boolean(errors.city)}
+              {...register("city")}
+            />
+            {errors.city && (
+              <p className="text-xs text-destructive" role="alert">
+                {errors.city.message}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="branch-state">Provincia</Label>
+            <Input
+              id="branch-state"
+              type="text"
+              placeholder="Provincia"
+              aria-invalid={Boolean(errors.state)}
+              {...register("state")}
+            />
+            {errors.state && (
+              <p className="text-xs text-destructive" role="alert">
+                {errors.state.message}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <Label htmlFor="branch-postal-code">Código postal</Label>
+            <Input
+              id="branch-postal-code"
+              type="text"
+              placeholder="Código postal"
+              aria-invalid={Boolean(errors.postalCode)}
+              {...register("postalCode")}
+            />
+            {errors.postalCode && (
+              <p className="text-xs text-destructive" role="alert">
+                {errors.postalCode.message}
+              </p>
+            )}
+          </div>
         </div>
+      </fieldset>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="branch-street">Calle</Label>
-          <Input
-            id="branch-street"
-            type="text"
-            aria-invalid={Boolean(errors.street)}
-            {...register("street")}
-          />
-          {errors.street && (
-            <p className="text-xs text-destructive" role="alert">
-              {errors.street.message}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="branch-street-number">Número</Label>
-          <Input
-            id="branch-street-number"
-            type="text"
-            aria-invalid={Boolean(errors.streetNumber)}
-            {...register("streetNumber")}
-          />
-          {errors.streetNumber && (
-            <p className="text-xs text-destructive" role="alert">
-              {errors.streetNumber.message}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="branch-state">Provincia</Label>
-          <Input
-            id="branch-state"
-            type="text"
-            aria-invalid={Boolean(errors.state)}
-            {...register("state")}
-          />
-          {errors.state && (
-            <p className="text-xs text-destructive" role="alert">
-              {errors.state.message}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="branch-postal-code">Código postal</Label>
-          <Input
-            id="branch-postal-code"
-            type="text"
-            aria-invalid={Boolean(errors.postalCode)}
-            {...register("postalCode")}
-          />
-          {errors.postalCode && (
-            <p className="text-xs text-destructive" role="alert">
-              {errors.postalCode.message}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="flex items-start gap-2">
-        <input
-          id="branch-is-headquarters"
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 rounded border-border"
-          // Una sede por taller. El backend todavía NO lo garantiza (BE-003,
-          // índice único parcial pendiente), así que esta restricción es
-          // mitigación de UX, no enforcement: se refuerza en el payload.
-          disabled={hasHeadquarters}
-          {...register("isHeadquarters")}
-        />
-        <Label
-          htmlFor="branch-is-headquarters"
-          className={hasHeadquarters ? "font-normal opacity-60" : "font-normal"}
-        >
-          Esta es la sede principal
-        </Label>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {hasHeadquarters
-          ? "Ya tenés una sede principal. Por ahora no se puede cambiarla desde acá."
-          : "La sede principal se muestra primero en los listados."}
-      </p>
+      {/* La sede no se edita acá: BE-003 sigue pendiente (sin unicidad en
+          backend) y la sede solo se define al crear. */}
+      {!isEdit && (
+        <>
+          <div className="flex items-start gap-2">
+            <input
+              id="branch-is-headquarters"
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-border"
+              // Una sede por taller. El backend todavía NO lo garantiza (BE-003,
+              // índice único parcial pendiente), así que esta restricción es
+              // mitigación de UX, no enforcement: se refuerza en el payload.
+              disabled={hasHeadquarters}
+              {...register("isHeadquarters")}
+            />
+            <Label
+              htmlFor="branch-is-headquarters"
+              className={hasHeadquarters ? "font-normal opacity-60" : "font-normal"}
+            >
+              Esta es la sede principal
+            </Label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {hasHeadquarters
+              ? "Ya tenés una sede principal. Por ahora no se puede cambiarla desde acá."
+              : "La sede principal se muestra primero en los listados."}
+          </p>
+        </>
+      )}
 
       {submitError && (
         <Callout variant="destructive" role="alert">
@@ -296,19 +365,29 @@ export function WorkshopBranchForm({
         </Callout>
       )}
 
-      <div className="flex justify-end gap-2">
+      <div className="sticky bottom-0 z-10 flex gap-2 border-t bg-background/95 py-3 backdrop-blur">
         <Button
           type="button"
           variant="outline"
-          className="min-h-11"
+          className="min-h-11 flex-1"
           disabled={isSubmitting}
           onClick={onCancel}
         >
           Cancelar
         </Button>
-        <Button type="submit" className="min-h-11" disabled={isSubmitting}>
+        <Button
+          type="submit"
+          className="min-h-11 flex-[1.5]"
+          disabled={isSubmitting}
+        >
           {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {isSubmitting ? "Agregando…" : "Agregar sucursal"}
+          {isSubmitting
+            ? isEdit
+              ? "Guardando…"
+              : "Agregando…"
+            : isEdit
+              ? "Guardar cambios"
+              : "Agregar sucursal"}
         </Button>
       </div>
     </form>
