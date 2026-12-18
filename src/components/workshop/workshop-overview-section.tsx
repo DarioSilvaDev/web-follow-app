@@ -8,9 +8,10 @@
  * "¿qué está pasando en mi taller?" y ofrecer las acciones del día.
  *
  * Diseño (según prototipo validado):
- * - Las 3 tarjetas KPI son clickeables y llevan a su sección: icono en círculo
- *   tintado, valor a la derecha, etiqueta/hint debajo y link en la esquina
- *   superior derecha.
+ * - Las 3 tarjetas KPI son clickeables y llevan a su sección, en una grilla de
+ *   2 columnas: icono en círculo tintado, valor + badge de estado, etiqueta/hint
+ *   debajo y chevron como affordance. La de sucursales ocupa el ancho completo
+ *   con layout horizontal (fila).
  * - "Atenciones recientes" usa el template ÚNICO de `CareEpisodeTable` (mismo
  *   que `/atenciones`): 4 columnas en desktop, filas apiladas en mobile.
  * - El onboarding terminado es un indicador discreto ("Perfil del taller
@@ -36,6 +37,8 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
+  ChevronRight,
+  CircleCheck,
   CircleHelp,
   ClipboardCheck,
   Clock3,
@@ -45,6 +48,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CareEpisodeTable } from "@/components/care-episode/care-episode-table";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -72,66 +76,105 @@ interface WorkshopOverviewSectionProps {
 /**
  * Tarjeta KPI clickeable. Si se pasa `href` navega con Link; si se pasa
  * `onClick` ejecuta la acción (p. ej. cambiar de tab). Ambas excluyentes.
- * El "link" de la esquina es decorativo: toda la card es el área clickeable,
- * así no hay elementos interactivos anidados.
+ * Toda la tarjeta es el área clickeable: el chevron es decorativo, así no hay
+ * elementos interactivos anidados.
+ *
+ * `layout`: "tile" para la grilla de 2 columnas; "row" para la tarjeta
+ * horizontal que ocupa el ancho completo.
  */
 function Stat({
   label,
   value,
   hint,
   icon: Icon,
-  linkLabel,
   tone = "primary",
   href,
   onClick,
+  badge,
+  layout = "tile",
+  className,
 }: {
   label: string;
   value: string | number;
   hint?: string;
   icon: typeof Wrench;
-  linkLabel: string;
   tone?: "primary" | "warning";
   href?: string;
   onClick?: () => void;
+  badge?: React.ReactNode;
+  layout?: "tile" | "row";
+  className?: string;
 }) {
+  const iconCircle = (
+    <span
+      className={cn(
+        "flex size-9 shrink-0 items-center justify-center rounded-full",
+        tone === "warning"
+          ? "bg-warning/15 text-warning"
+          : "bg-primary/10 text-primary",
+      )}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+    </span>
+  );
+
+  const chevron = (
+    <ChevronRight
+      className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+      aria-hidden="true"
+    />
+  );
+
+  const valueLine = (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-2xl font-semibold tracking-tight text-foreground">
+        {value}
+      </span>
+      {badge}
+    </div>
+  );
+
+  const labelBlock = (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+
   const content = (
-    <Card className="h-full shadow-card transition-colors hover:bg-muted/40">
-      <CardContent className="flex h-full flex-col gap-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <span
-              className={cn(
-                "flex size-9 shrink-0 items-center justify-center rounded-full",
-                tone === "warning"
-                  ? "bg-warning/15 text-warning"
-                  : "bg-primary/10 text-primary",
-              )}
-            >
-              <Icon className="size-4" aria-hidden="true" />
-            </span>
-            <span className="text-2xl font-semibold tracking-tight text-foreground">
-              {value}
-            </span>
+    <Card className="h-full shadow-card transition-colors group-hover:bg-muted/40 group-focus-visible:bg-muted/40">
+      {layout === "row" ? (
+        <CardContent className="flex h-full items-center gap-3">
+          {iconCircle}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            {valueLine}
+            {labelBlock}
           </div>
-          <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-primary">
-            {linkLabel}
-            <ArrowRight className="size-3" aria-hidden="true" />
-          </span>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-        </div>
-      </CardContent>
+          {chevron}
+        </CardContent>
+      ) : (
+        <CardContent className="flex h-full flex-col gap-3">
+          <div className="flex items-start justify-between gap-2">
+            {iconCircle}
+            {chevron}
+          </div>
+          <div className="mt-auto flex flex-col gap-1">
+            {valueLine}
+            {labelBlock}
+          </div>
+        </CardContent>
+      )}
     </Card>
+  );
+
+  const wrapperClassName = cn(
+    "group block h-full rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    className,
   );
 
   if (href) {
     return (
-      <Link
-        href={href}
-        className="block h-full rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
+      <Link href={href} className={wrapperClassName}>
         {content}
       </Link>
     );
@@ -141,13 +184,13 @@ function Stat({
       <button
         type="button"
         onClick={onClick}
-        className="block h-full w-full rounded-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn(wrapperClassName, "w-full text-left")}
       >
         {content}
       </button>
     );
   }
-  return content;
+  return <div className={className}>{content}</div>;
 }
 
 function RecentSkeleton() {
@@ -211,11 +254,13 @@ export function WorkshopOverviewSection({
       : pendingVerifications
         ? `${pendingVerifications} esperando verificación`
         : "en total";
+  // Con 0 pendientes el estado se comunica con el badge "Todo al día";
+  // el hint se reserva para loading y pendientes.
   const verificationsHint =
     pendingVerifications === undefined
       ? "Cargando…"
       : pendingVerifications === 0
-        ? "todo al día"
+        ? undefined
         : "Para revisar hoy";
 
   return (
@@ -239,13 +284,15 @@ export function WorkshopOverviewSection({
           }
         />
       )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div
+        data-testid="workshop-overview-stats"
+        className="grid grid-cols-2 gap-3"
+      >
         <Stat
           label="Atenciones registradas"
           value={totalEpisodes ?? "—"}
           hint={episodesHint}
           icon={Wrench}
-          linkLabel="Ver todas"
           href="/atenciones"
         />
         <Stat
@@ -253,18 +300,26 @@ export function WorkshopOverviewSection({
           value={pendingVerifications ?? "—"}
           hint={verificationsHint}
           icon={ClipboardCheck}
-          linkLabel="Revisar"
           tone="warning"
           href="/atenciones/verificaciones"
+          badge={
+            pendingVerifications === 0 ? (
+              <Badge variant="success" className="gap-1">
+                <CircleCheck className="size-3" aria-hidden="true" />
+                Todo al día
+              </Badge>
+            ) : undefined
+          }
         />
         <Stat
           label="Sucursales activas"
           value={branchesCount}
           hint={branchesCount === 0 ? "Necesitás una para registrar atenciones" : undefined}
           icon={Store}
-          linkLabel="Ver detalle"
           tone={branchesCount === 0 ? "warning" : "primary"}
           onClick={() => onNavigateSection("sucursales")}
+          layout="row"
+          className="col-span-2"
         />
       </div>
 
