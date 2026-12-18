@@ -88,7 +88,7 @@ export function EntityMembersAdminSection({
         <CardHeader className="flex flex-row items-center justify-between gap-4">
           <CardTitle className="text-base">Miembros</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent>
           {entityType === "dealership" && (
             <div className="mb-3 flex items-start gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-foreground">
               <Info
@@ -141,7 +141,7 @@ export function EntityMembersAdminSection({
           onAssigned={handleAssigned}
         />
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent>
         {reactivationNotice && (
           <Callout variant="success" role="status" className="mb-3">
             Membresía reactivada. El acceso es efectivo de inmediato.
@@ -187,19 +187,28 @@ export function EntityMembersAdminSection({
               <caption className="sr-only">Miembros de la {entityNoun}</caption>
               <thead>
                 <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-2 py-2 font-medium sm:px-3">
                     Nombre
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th
+                    scope="col"
+                    className="hidden px-3 py-2 font-medium sm:table-cell"
+                  >
                     Rol
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th
+                    scope="col"
+                    className="hidden px-3 py-2 font-medium sm:table-cell"
+                  >
                     Estado
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th
+                    scope="col"
+                    className="hidden px-3 py-2 font-medium sm:table-cell"
+                  >
                     Desde
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-2 py-2 font-medium sm:px-3">
                     <span className="sr-only">Acciones</span>
                   </th>
                 </tr>
@@ -212,24 +221,32 @@ export function EntityMembersAdminSection({
                       key={member.id}
                       className="border-b border-border last:border-b-0"
                     >
-                      <td className="px-3 py-2.5">
+                      <td className="px-2 py-2.5 sm:px-3">
                         <span className="block font-medium text-foreground">
                           {member.userName}
                         </span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block break-all text-xs text-muted-foreground">
                           {member.userEmail}
                         </span>
+                        {/* Mobile: rol/estado/fecha apilados (columnas ocultas). */}
+                        <span className="mt-1 flex flex-wrap items-center gap-1 sm:hidden">
+                          <Badge variant="secondary">{member.roleName}</Badge>
+                          <MembershipStatusBadge status={member.status} />
+                          <span className="text-xs text-muted-foreground">
+                            {formatAdminDate(member.joinedAt)}
+                          </span>
+                        </span>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="hidden px-3 py-2.5 sm:table-cell">
                         <Badge variant="secondary">{member.roleName}</Badge>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="hidden px-3 py-2.5 sm:table-cell">
                         <MembershipStatusBadge status={member.status} />
                       </td>
-                      <td className="px-3 py-2.5 text-muted-foreground">
+                      <td className="hidden px-3 py-2.5 text-muted-foreground sm:table-cell">
                         {formatAdminDate(member.joinedAt)}
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-2 py-2.5 sm:px-3">
                         <div className="flex items-center justify-end gap-1">
                           {!isInactive && (
                             <>
@@ -268,19 +285,25 @@ function ReadOnlyTable({ members }: { members: FallbackMember[] }) {
       <caption className="sr-only">Miembros</caption>
       <thead>
         <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-          <th scope="col" className="px-3 py-2 font-medium">
+          <th scope="col" className="px-2 py-2 font-medium sm:px-3">
             Nombre
           </th>
-          <th scope="col" className="px-3 py-2 font-medium">
+          <th
+            scope="col"
+            className="hidden px-3 py-2 font-medium sm:table-cell"
+          >
             Email
           </th>
-          <th scope="col" className="px-3 py-2 font-medium">
+          <th scope="col" className="px-2 py-2 font-medium sm:px-3">
             Rol
           </th>
-          <th scope="col" className="px-3 py-2 font-medium">
+          <th scope="col" className="px-2 py-2 font-medium sm:px-3">
             Estado
           </th>
-          <th scope="col" className="px-3 py-2 font-medium">
+          <th
+            scope="col"
+            className="hidden px-3 py-2 font-medium sm:table-cell"
+          >
             Desde
           </th>
         </tr>
@@ -291,19 +314,23 @@ function ReadOnlyTable({ members }: { members: FallbackMember[] }) {
             key={member.id}
             className="border-b border-border last:border-b-0"
           >
-            <td className="px-3 py-2.5 font-medium text-foreground">
+            <td className="px-2 py-2.5 font-medium text-foreground sm:px-3">
               {member.userName}
+              {/* Mobile: el email no tiene columna propia. */}
+              <span className="block break-all text-xs font-normal text-muted-foreground sm:hidden">
+                {member.userEmail}
+              </span>
             </td>
-            <td className="px-3 py-2.5 text-muted-foreground">
+            <td className="hidden px-3 py-2.5 text-muted-foreground sm:table-cell">
               {member.userEmail}
             </td>
-            <td className="px-3 py-2.5">
+            <td className="px-2 py-2.5 sm:px-3">
               <Badge variant="secondary">{member.roleName}</Badge>
             </td>
-            <td className="px-3 py-2.5">
+            <td className="px-2 py-2.5 sm:px-3">
               <MembershipStatusBadge status={member.status} />
             </td>
-            <td className="px-3 py-2.5 text-muted-foreground">
+            <td className="hidden px-3 py-2.5 text-muted-foreground sm:table-cell">
               {formatAdminDate(member.joinedAt)}
             </td>
           </tr>

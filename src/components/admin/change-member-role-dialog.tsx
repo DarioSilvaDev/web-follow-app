@@ -124,7 +124,7 @@ export function ChangeMemberRoleDialog({
         }
       >
         <PencilLine className="h-3.5 w-3.5" />
-        Rol
+        <span className="hidden sm:inline">Rol</span>
       </DialogTrigger>
       <DialogPopup>
         <DialogTitle>Cambiar rol en {entityNoun}</DialogTitle>

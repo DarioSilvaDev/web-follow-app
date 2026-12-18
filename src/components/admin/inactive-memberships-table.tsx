@@ -54,7 +54,7 @@ export function InactiveMembershipsTable({
   const entityLabel = entityType === "dealership" ? "concesionaria" : "taller";
 
   return (
-    <div className="mt-3 overflow-x-auto border-t border-border pt-3">
+    <div className="mt-3 border-t border-border pt-3">
       <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
         Historial de membresías inactivas
       </p>
@@ -64,19 +64,25 @@ export function InactiveMembershipsTable({
         </caption>
         <thead>
           <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-            <th scope="col" className="px-3 py-2 font-medium">
+            <th scope="col" className="px-2 py-2 font-medium sm:px-3">
               {entityType === "dealership" ? "Concesionaria" : "Taller"}
             </th>
-            <th scope="col" className="px-3 py-2 font-medium">
+            <th scope="col" className="px-2 py-2 font-medium sm:px-3">
               Rol
             </th>
-            <th scope="col" className="px-3 py-2 font-medium">
+            <th
+              scope="col"
+              className="hidden px-3 py-2 font-medium sm:table-cell"
+            >
               Desde
             </th>
-            <th scope="col" className="px-3 py-2 font-medium">
+            <th
+              scope="col"
+              className="hidden px-3 py-2 font-medium sm:table-cell"
+            >
               Baja
             </th>
-            <th scope="col" className="px-3 py-2 font-medium">
+            <th scope="col" className="px-2 py-2 font-medium sm:px-3">
               Estado
             </th>
           </tr>
@@ -89,24 +95,29 @@ export function InactiveMembershipsTable({
                 key={membership.id}
                 className="border-b border-border last:border-b-0"
               >
-                <td className="px-3 py-2.5">
+                <td className="px-2 py-2.5 sm:px-3">
                   <Link
                     href={row.href}
                     className="font-medium text-foreground underline-offset-4 hover:underline"
                   >
                     {row.name}
                   </Link>
+                  {/* Mobile: fechas apiladas (columnas ocultas). */}
+                  <span className="block text-xs text-muted-foreground sm:hidden">
+                    Desde {formatAdminDate(row.joinedAt)} · Baja{" "}
+                    {row.leftAt ? formatAdminDate(row.leftAt) : "sin sello"}
+                  </span>
                 </td>
-                <td className="px-3 py-2.5">
+                <td className="px-2 py-2.5 sm:px-3">
                   <Badge variant="secondary">{row.roleName}</Badge>
                 </td>
-                <td className="px-3 py-2.5 text-muted-foreground">
+                <td className="hidden px-3 py-2.5 text-muted-foreground sm:table-cell">
                   {formatAdminDate(row.joinedAt)}
                 </td>
-                <td className="px-3 py-2.5 text-muted-foreground">
+                <td className="hidden px-3 py-2.5 text-muted-foreground sm:table-cell">
                   {row.leftAt ? formatAdminDate(row.leftAt) : "Sin sello"}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className="px-2 py-2.5 sm:px-3">
                   <Badge variant="secondary">Inactiva</Badge>
                 </td>
               </tr>
