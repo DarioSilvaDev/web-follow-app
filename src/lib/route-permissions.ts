@@ -27,6 +27,14 @@ export const ROUTE_PERMISSION_RULES: readonly RoutePermissionRule[] = [
     prefix: "/admin/permissions",
     permission: PERMISSIONS.adminPermissionsList,
   },
+  {
+    prefix: "/admin/specialties",
+    permission: PERMISSIONS.adminSpecialtiesList,
+  },
+  {
+    prefix: "/admin/service-types",
+    permission: PERMISSIONS.adminServiceTypesList,
+  },
   { prefix: "/admin/users", permission: PERMISSIONS.adminUsersList },
   { prefix: "/admin/workshops", permission: PERMISSIONS.adminWorkshopsList },
   {

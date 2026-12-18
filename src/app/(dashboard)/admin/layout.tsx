@@ -52,6 +52,16 @@ const ADMIN_SECTIONS = [
     label: "Permisos",
     permission: PERMISSIONS.adminPermissionsList,
   },
+  {
+    href: "/admin/specialties",
+    label: "Especialidades",
+    permission: PERMISSIONS.adminSpecialtiesList,
+  },
+  {
+    href: "/admin/service-types",
+    label: "Tipos de atención",
+    permission: PERMISSIONS.adminServiceTypesList,
+  },
 ] as const;
 
 export default function AdminLayout({
@@ -84,20 +94,20 @@ export default function AdminLayout({
     pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-8">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:gap-4 sm:py-8">
       <AdminContextIndicator />
 
       {sections.length > 0 && (
         <nav
           aria-label="Secciones de administración"
-          className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-2 sm:gap-1 sm:rounded-lg sm:p-1"
         >
           {sections.map((section) => (
             <Link
               key={section.href}
               href={section.href}
               className={cn(
-                "rounded-md px-3 py-1.5 text-sm transition-colors",
+                "flex min-h-11 items-center rounded-lg px-3 py-2 text-sm leading-tight transition-colors sm:min-h-0 sm:rounded-md sm:py-1.5",
                 isSectionActive(section.href)
                   ? "bg-primary/10 font-medium text-primary"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
